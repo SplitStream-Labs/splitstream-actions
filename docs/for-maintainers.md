@@ -40,6 +40,8 @@ forced to `false`. `since` is not settable on this path.
 | `malware_scan` | `true` | Scan the checkout for malware indicators before computing the manifest; fails the run on high/critical findings. |
 
 The workflow requests `contents: write`, `issues: read`, `pull-requests: read`.
+It refuses to run in a fork before checkout or before any relay secret is
+passed to a step. Run cycle closes from the canonical repository.
 
 ### The unset-variable guard
 
