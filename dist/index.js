@@ -103946,6 +103946,21 @@ async function findMergedPullRequests(octokit, repos, sinceIso) {
                 warnings.push(`PR #${pr.number} in ${owner}/${repo} has no author; skipped`);
                 continue;
             }
+            const updatedAt = pr.updated_at ?? null;
+            let bodyEditedAt = null;
+            if (updatedAt !== null) {
+                const updatedAtMs = Date.parse(updatedAt);
+                if (Number.isNaN(updatedAtMs)) {
+                    warnings.push(`PR #${pr.number} in ${owner}/${repo} has an unparseable updated_at '${updatedAt}'; ` +
+                        `post-merge edit detection skipped`);
+                }
+                else if (updatedAtMs > mergedAtMs) {
+                    bodyEditedAt = updatedAt;
+                    warnings.push(`PR #${pr.number} in ${owner}/${repo} was updated after merge at ${updatedAt} ` +
+                        `(merged_at ${pr.merged_at}); its body may have been edited post-merge and changed ` +
+                        `closing references — verify before payout`);
+                }
+            }
             prs.push({
                 owner,
                 repo,
@@ -103954,6 +103969,8 @@ async function findMergedPullRequests(octokit, repos, sinceIso) {
                 author,
                 mergedAt: pr.merged_at,
                 body: pr.body ?? null,
+                updatedAt,
+                bodyEditedAt,
             });
         }
     }
