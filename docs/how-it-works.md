@@ -32,12 +32,18 @@ One workflow run closes one cycle. Everything below happens inside
    per_page: 100 })`), keeps those whose `merged_at` is at or after the window
    start, and matches GitHub closing keywords in each PR body. A PR closed
    without merging, one with an unparseable `merged_at`, or one with no author
-   is skipped with a warning.
+   is skipped with a warning. A PR whose `updated_at` postdates `merged_at` is
+   recorded with a `bodyEditedAt` timestamp and warned about: GitHub's REST API
+   does not expose a separate body-edit timestamp, so a post-merge update is
+   surfaced for review as a possible changed closing reference.
 4. **Count**. `countIssuesByContributor()` (`src/counts.ts`) reduces the
    (PR, issue) pairs to distinct issues per PR author. Distinctness is per
    `owner/repo#issueNumber`, because issue numbers are only unique within a
    repo. Counts are summed across every repo. PR authors missing from the
-   registry are warned about and paid nothing.
+   registry are warned about and paid nothing. If the same issue is referenced as
+   closed by PRs from different authors, the run warns with the issue key and
+   the claiming authors/PRs — such competing claims can inflate
+   `totalIssuesClosed` and need review before payout.
 5. **Compute shares**. `computePayouts()` (`src/manifest.ts`) applies the payout
    rule below. A pool that is not a positive integer, or a cycle in which no
    issue was closed, throws instead of producing a distribution.
@@ -122,7 +128,7 @@ Set `repos` to exactly the repos whose merged PRs should pay out of this
 treasury. A repo left out of the list contributes nothing, and no warning is
 emitted for it.
 
-## Oracle self-verification
+## Oracle and vault preflight
 
 Before any RPC call, `relayCycleRoot()` asserts that the configured
 `ORACLE_SECRET_KEY` resolves to the exact `oracleAccount` declared in the
@@ -131,13 +137,21 @@ registry, and throws when it does not:
 > oracle identity mismatch: ORACLE_SECRET_KEY resolves to G..., but the
 > registry's oracleAccount is G...; refusing to relay
 
+It also asserts that the `Contract` being relayed has the exact contract id
+declared as `vaultContract` in the registry, before any signature is produced:
+
+> vault contract id mismatch: relay target is C..., but the registry's
+> vaultContract is C...; refusing to sign or relay
+
 This matters in both directions. A stale registry means the cycle was computed
 under a contributor set that no longer matches the deployed config, and relaying
 from the wrong identity means signing a root the contract's oracle gate would
 reject — or, worse, signing with a key that was never intended to hold that
-authority. There is no override flag: the check runs in `relayCycleRoot` itself,
-so every relay path goes through it. See [SECURITY.md](../SECURITY.md) for the
-secret-handling rules around this keypair.
+authority. A typo'd vault contract id would otherwise only surface after a
+confirmed transaction hit the wrong contract. There is no override flag: both
+checks run in `relayCycleRoot` itself, so every relay path goes through them.
+See [SECURITY.md](../SECURITY.md) for the secret-handling rules around this
+keypair.
 
 ## The window boundary is compared as epochs, not strings
 

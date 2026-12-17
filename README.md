@@ -92,6 +92,9 @@ tracked repos, inside the cycle window.** That is the whole rule.
 - Each distinct issue closed by a contributor's PRs increments their count
   exactly once, and counts are summed across every repo in the registry before
   shares are computed.
+- If the same issue is referenced as closed by PRs from different authors, the
+  Action emits a warning naming the issue and the claiming PRs for review —
+  competing claims can inflate the denominator and are never resolved silently.
 - Credit is attributed to the **PR author** (the PR closes the issue, the PR
   author did the work), not the issue author. PR authors missing from the
   registry are never paid; they are reported loudly so they can be added before
@@ -133,6 +136,9 @@ GITHUB_TOKEN / ORACLE_SECRET ┘                                                
 3. **Ingest** — for every repo in the registry, crawls merged PRs inside the
    window and matches GitHub closing keywords in PR bodies. Issue numbers are
    always resolved as owner/repo/issueNumber — numbers are only unique per repo.
+   A PR whose `updated_at` is later than `merged_at` has that timestamp recorded
+   as `bodyEditedAt` and produces a warning, because a post-merge body edit could
+   have added closing keywords and changed payout math.
 4. **Payouts** — the
    [count-based payout rule](#the-count-based-payout-rule) is applied per
    contributor. The leaf format is unchanged by that formula: the contract only
@@ -148,7 +154,9 @@ GITHUB_TOKEN / ORACLE_SECRET ┘                                                
    submits via Soroban RPC, **polls until the transaction lands**, and fails the
    run if it doesn't. Before any RPC call, the configured secret is asserted to
    resolve to the registry's `oracleAccount` — a mismatch fails loudly instead of
-      relaying from the wrong identity. The tx hash + ledger are written to the job
+      relaying from the wrong identity — and the relay target's contract id is
+   asserted to equal the registry's `vaultContract` before anything is signed,
+   so a typo or stale vault id cannot reach the wrong contract. The tx hash + ledger are written to the job
    summary. An optional `FEE_BUMP_SECRET_KEY` wraps the tx in a fee bump when
    the relay account's own balance is a concern. Once the transaction lands, the
    action reads `get_cycle_info(cycleId)` back and fails unless the stored root
