@@ -37,9 +37,14 @@ forced to `false`. `since` is not settable on this path.
 | `since` | — | Cycle start boundary (ISO 8601). Required for cycle 0 and dry runs; otherwise the last committed manifest's `generatedAt`. |
 | `dry_run` | `false` | Compute the manifest and root only; skips queries, relay, and the manifest commit. |
 | `commit_manifest` | `true` | Commit the generated manifest as the audit trail. |
-| `malware_scan` | `true` | Scan the checkout for malware indicators before computing the manifest; fails the run on high/critical findings. |
+| `malware_scan` | `true` | Scan the checkout for malware indicators before computing the manifest; fails on high/critical findings. Disable only for a reviewed false positive. |
 
-The workflow requests `contents: write`, `issues: read`, `pull-requests: read`.
+The workflow requests `contents: write`, `issues: read`, `pull-requests: write`.
+Each generated manifest is also uploaded as a downloadable workflow artifact for
+90 days. A dry run dispatched from the exact head commit of an open PR updates a
+PR comment with its cycle id, Merkle root, and dust remainder. Dispatch the
+workflow on the PR's branch to get this comment; runs without a matching open PR
+still upload the manifest but do not post a comment.
 
 ### The unset-variable guard
 

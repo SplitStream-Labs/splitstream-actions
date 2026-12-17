@@ -274,7 +274,10 @@ per-cycle configuration comes from repo variables:
 The workflow commits the generated manifest (`manifests/cycle-<id>.json`) as the
 audit trail and pushes it — the on-chain root must always be reproducible from
 git history. Manual runs can pass `dry_run: true` to self-test without touching
-the chain.
+the chain. Each run also uploads its generated manifest as an artifact for 90
+days. A dry run dispatched from an open PR's exact head commit posts or updates a
+comment with the computed cycle id, Merkle root, and dust remainder. The
+`malware_scan` dispatch input can be disabled only for a reviewed false positive.
 
 ## Action inputs & outputs
 
