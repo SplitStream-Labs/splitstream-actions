@@ -318,6 +318,8 @@ export async function relayCycleRoot(opts: {
   keypair: Keypair;
   /** The registry's `oracleAccount` — the keypair must resolve to this exact G... key. */
   expectedOracleAccount: string;
+  /** The registry's `vaultContract` — must equal `vault.contractId()` before anything is signed. */
+  expectedVaultContract: string;
   networkPassphrase: string;
   cycleId: number;
   root: Buffer;
@@ -329,6 +331,7 @@ export async function relayCycleRoot(opts: {
     vault,
     keypair,
     expectedOracleAccount,
+    expectedVaultContract,
     networkPassphrase,
     cycleId,
     root,
@@ -336,6 +339,18 @@ export async function relayCycleRoot(opts: {
   } = opts;
   if (root.length !== 32) {
     throw new RelayError(`merkle root must be exactly 32 bytes, got ${root.length}`);
+  }
+
+  // Vault preflight — before any RPC call or signature. A typo'd or stale
+  // vaultContract in the registry (or the wrong Contract target being relayed
+  // to) must fail here, not after a confirmed transaction hits the wrong
+  // contract. Every relay path goes through this function.
+  const actualVaultContract = vault.contractId();
+  if (actualVaultContract !== expectedVaultContract) {
+    throw new RelayError(
+      `vault contract id mismatch: relay target is ${actualVaultContract}, ` +
+        `but the registry's vaultContract is ${expectedVaultContract}; refusing to sign or relay`,
+    );
   }
 
   // Oracle self-verification — before any RPC call. A mismatch means the

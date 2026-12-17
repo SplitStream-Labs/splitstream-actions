@@ -51,6 +51,7 @@ describe('relayCycleRoot oracle self-verification (unit)', () => {
         vault: new Contract('CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM'),
         keypair,
         expectedOracleAccount: otherKeypair.publicKey(),
+        expectedVaultContract: 'CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM',
         networkPassphrase: networkPassphrase('testnet'),
         cycleId: 1,
         root: Buffer.alloc(32, 0xab),
@@ -74,6 +75,7 @@ describe('relayCycleRoot oracle self-verification (unit)', () => {
         vault: new Contract('CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM'),
         keypair,
         expectedOracleAccount: keypair.publicKey(),
+        expectedVaultContract: 'CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM',
         networkPassphrase: networkPassphrase('testnet'),
         cycleId: 1,
         root: Buffer.alloc(32, 0xab),
@@ -81,6 +83,34 @@ describe('relayCycleRoot oracle self-verification (unit)', () => {
       }),
     ).rejects.toThrow(/getAccount reached/);
     expect(rpcCalled).toBe(true);
+  });
+
+  it('fails loudly before any RPC call or signature when the vault contract id does not match the registry (#116)', async () => {
+    const keypair = Keypair.random();
+    const vault = new Contract('CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM');
+    const registryVaultContract = 'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC';
+    let rpcCalled = false;
+    const trapServer = {
+      getAccount: async () => {
+        rpcCalled = true;
+        throw new Error('RPC should never be reached: vault mismatch must fail first');
+      },
+    } as unknown as rpc.Server;
+
+    await expect(
+      relayCycleRoot({
+        server: trapServer,
+        vault,
+        keypair,
+        expectedOracleAccount: keypair.publicKey(),
+        expectedVaultContract: registryVaultContract,
+        networkPassphrase: networkPassphrase('testnet'),
+        cycleId: 1,
+        root: Buffer.alloc(32, 0xab),
+        totalAmount: 1n,
+      }),
+    ).rejects.toThrow(/vault contract id mismatch/);
+    expect(rpcCalled).toBe(false);
   });
 });
 
@@ -130,6 +160,7 @@ describe.skipIf(!runSubmit)('relay submit (testnet, state-changing)', () => {
       vault,
       keypair,
       expectedOracleAccount: keypair.publicKey(),
+      expectedVaultContract: vaultContract,
       networkPassphrase: networkPassphrase('testnet'),
       // Deliberately absurd cycle id so it can never collide with a real cycle.
       cycleId: 999_999,

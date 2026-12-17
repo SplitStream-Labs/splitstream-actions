@@ -257,6 +257,7 @@ async function main(): Promise<void> {
     vault,
     keypair,
     expectedOracleAccount: registry.oracleAccount,
+    expectedVaultContract: registry.vaultContract,
     networkPassphrase: networkPassphrase(registry.network),
     cycleId,
     root: merkle.root,
