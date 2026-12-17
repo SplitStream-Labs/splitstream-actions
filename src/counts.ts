@@ -23,6 +23,12 @@ export interface CountsAttribution {
   countsByGithub: Map<string, number>;
   /** PR authors who closed issues but are NOT in the registry — they are never paid. */
   unregistered: Array<{ github: string; issues: number; repos: string[] }>;
+  /**
+   * Non-fatal warnings surfaced for human review. Currently: one issue
+   * referenced as closed by PRs from different authors, which can inflate
+   * totalIssuesClosed (the payout denominator).
+   */
+  warnings: string[];
 }
 
 export function countIssuesByContributor(
@@ -30,6 +36,8 @@ export function countIssuesByContributor(
   registry: SplitstreamConfig,
 ): CountsAttribution {
   const totals = new Map<string, { issues: Set<string>; repos: Set<string> }>();
+  // issueKey -> lowercased author handle -> the PR numbers claiming that issue.
+  const claimsByIssue = new Map<string, Map<string, { github: string; prs: Set<number> }>>();
 
   for (const contribution of contributions) {
     // Distinctness is per (owner, repo, issueNumber) — issue numbers are only
@@ -42,6 +50,14 @@ export function countIssuesByContributor(
     entry.issues.add(issueKey);
     entry.repos.add(`${contribution.owner}/${contribution.repo}`);
     totals.set(contribution.prAuthor, entry);
+
+    const authorKey = contribution.prAuthor.toLowerCase();
+    const claimers =
+      claimsByIssue.get(issueKey) ?? new Map<string, { github: string; prs: Set<number> }>();
+    const claimer = claimers.get(authorKey) ?? { github: contribution.prAuthor, prs: new Set<number>() };
+    claimer.prs.add(contribution.prNumber);
+    claimers.set(authorKey, claimer);
+    claimsByIssue.set(issueKey, claimers);
   }
 
   const countsByGithub = new Map<string, number>();
@@ -57,5 +73,20 @@ export function countIssuesByContributor(
     countsByGithub.set(contributor.github, current + issues.size);
   }
 
-  return { countsByGithub, unregistered };
+  const warnings: string[] = [];
+  for (const issueKey of [...claimsByIssue.keys()].sort()) {
+    const claimers = [...claimsByIssue.get(issueKey)!.values()];
+    if (claimers.length < 2) continue;
+    const details = claimers
+      .sort((a, b) => a.github.toLowerCase().localeCompare(b.github.toLowerCase()))
+      .map((claimer) => `${claimer.github} (#${[...claimer.prs].sort((a, b) => a - b).join(', #')})`)
+      .join(', ');
+    warnings.push(
+      `issue ${issueKey} is referenced as closed by PRs from different authors (${details}); ` +
+        `if more than one is a registered contributor this inflates totalIssuesClosed — ` +
+        `verify attribution before payout`,
+    );
+  }
+
+  return { countsByGithub, unregistered, warnings };
 }
