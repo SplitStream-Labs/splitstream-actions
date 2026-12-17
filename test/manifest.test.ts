@@ -8,6 +8,7 @@ import {
   ManifestError,
   readLastManifestWindow,
 } from '../src/manifest.js';
+import { buildMerkleRoot, verifyMerkleProof } from '../src/merkle.js';
 import { loadRegistry } from '../src/registry.js';
 
 const REGISTRY = loadRegistry(join(import.meta.dirname, 'fixtures', 'splitstream.valid.yml'));
@@ -191,5 +192,45 @@ describe('buildManifest', () => {
       merkleRoot: '00'.repeat(32),
     });
     expect(typeof manifest.merkleRoot).toBe('string');
+  });
+
+  it('writes per-contributor hex Merkle proofs into entries when merkle tree is provided (#91)', () => {
+    const payouts = computePayouts(
+      countsMap([
+        ['octocat', 3],
+        ['some-dev', 1],
+      ]),
+      REGISTRY,
+      5_000_000_000n,
+    );
+    const merkle = buildMerkleRoot(
+      payouts.entries.map((e) => ({ stellar: e.stellar, amount: BigInt(e.amount) })),
+    );
+    const manifest = buildManifest({
+      cycleId: 5,
+      poolAmount: '5000000000',
+      totalIssuesClosed: payouts.totalIssuesClosed,
+      entries: payouts.entries,
+      dustRemainder: payouts.dustRemainder,
+      merkleRoot: merkle.root.toString('hex'),
+      merkle,
+      generatedAt: '2026-09-08T00:00:00.000Z',
+    });
+
+    expect(manifest.entries).toHaveLength(2);
+    for (const entry of manifest.entries) {
+      expect(Array.isArray(entry.proof)).toBe(true);
+      expect(entry.proof).toHaveLength(1);
+      for (const hex of entry.proof!) {
+        expect(hex).toMatch(/^[0-9a-f]{64}$/);
+      }
+      const siblings = entry.proof!.map((h) => Buffer.from(h, 'hex'));
+      expect(verifyMerkleProof(entry.stellar, BigInt(entry.amount), siblings, merkle.root)).toBe(
+        true,
+      );
+      expect(
+        verifyMerkleProof(entry.stellar, BigInt(entry.amount) + 1n, siblings, merkle.root),
+      ).toBe(false);
+    }
   });
 });

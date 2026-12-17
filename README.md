@@ -290,6 +290,7 @@ See [`action.yml`](action.yml) for the full reference. Key inputs:
 | `rpc_url` | no | Soroban RPC override; defaults from `network`. |
 | `manifest_dir` | no | Manifest output dir (default `manifests`). |
 | `malware_scan` | no | Scan the checkout for malware indicators before building the manifest and fail on high/critical findings (default `true`). |
+| `exclude_authors` | no | Optional comma-separated list of GitHub handles whose merged PRs are excluded from issue counts and the payout denominator (e.g. maintainer cleanup PRs). |
 
 Outputs: `cycle_id`, `manifest_path`, `merkle_root`, `dust_remainder`, `dry_run`.
 
@@ -315,7 +316,13 @@ The action is the **producer** of this format; [splitstream-sdk-cli] consumes it
   "poolAmount": "5000000000",
   "totalIssuesClosed": 4,
   "entries": [
-    { "github": "octocat", "stellar": "GABCD...", "issuesClosed": 3, "amount": "3750000000" }
+    {
+      "github": "octocat",
+      "stellar": "GABCD...",
+      "issuesClosed": 3,
+      "amount": "3750000000",
+      "proof": ["<hex-encoded-32-byte-sibling>"]
+    }
   ],
   "dustRemainder": "3",
   "merkleRoot": "hex-encoded-32-byte-root"

@@ -5,12 +5,14 @@ import { join } from 'node:path';
 import {
   addressScVal,
   buildMerkleRoot,
+  getMerkleProof,
   leafHash,
   leafPayload,
   MerkleError,
   scvI128,
+  verifyMerkleProof,
 } from '../src/merkle.js';
-import { nativeToScVal } from '@stellar/stellar-sdk';
+import { Keypair, nativeToScVal, StrKey } from '@stellar/stellar-sdk';
 
 interface GoldenFixture {
   leaf: { stellar: string; amount: string; leafPayloadHex: string; leafHex: string };
@@ -106,5 +108,84 @@ describe('sorted-pair tree', () => {
 
   it('rejects an empty leaf set', () => {
     expect(() => buildMerkleRoot([])).toThrow(MerkleError);
+  });
+
+  it('generates verifiable proofs for every leaf across 1-, 3-, and 4-leaf trees (#91)', () => {
+    const sets = [
+      [{ stellar: GOLDEN.leaf.stellar, amount: BigInt(GOLDEN.leaf.amount) }],
+      GOLDEN.tree3.leaves.map((l) => ({ stellar: l.stellar, amount: BigInt(l.amount) })),
+      GOLDEN.tree4.leaves.map((l) => ({ stellar: l.stellar, amount: BigInt(l.amount) })),
+    ];
+    for (const leaves of sets) {
+      const tree = buildMerkleRoot(leaves);
+      for (const leaf of leaves) {
+        const proof = getMerkleProof(tree, leaf.stellar, leaf.amount);
+        expect(verifyMerkleProof(leaf.stellar, leaf.amount, proof, tree.root)).toBe(true);
+        expect(verifyMerkleProof(leaf.stellar, leaf.amount + 1n, proof, tree.root)).toBe(false);
+      }
+    }
+  });
+
+  it('throws MerkleError when requesting a proof for a leaf not in the tree (#91)', () => {
+    const tree = buildMerkleRoot([
+      { stellar: GOLDEN.leaf.stellar, amount: BigInt(GOLDEN.leaf.amount) },
+    ]);
+    expect(() => getMerkleProof(tree, GOLDEN.leaf.stellar, BigInt(GOLDEN.leaf.amount) + 1n)).toThrow(
+      MerkleError,
+    );
+  });
+});
+
+describe('leafPayload fuzzing (#113)', () => {
+  // Deterministic xorshift64* PRNG so fuzz runs are reproducible across CI runs.
+  function nextU64(state: { value: bigint }): bigint {
+    let x = state.value;
+    x ^= x >> 12n;
+    x ^= (x << 25n) & 0xffffffffffffffffn;
+    x ^= x >> 27n;
+    state.value = x;
+    return (x * 0x2545f4914f6cdd1dn) & 0xffffffffffffffffn;
+  }
+
+  it('never throws and always produces a 64-byte payload for random valid Stellar keys and i128 amounts', () => {
+    const rng = { value: 0x123456789abcdef1n };
+    const boundaryAmounts = [
+      0n,
+      1n,
+      -1n,
+      2n ** 63n - 1n,
+      2n ** 63n,
+      -(2n ** 63n),
+      2n ** 64n - 1n,
+      2n ** 64n,
+      2n ** 127n - 1n,
+      -(2n ** 127n),
+    ];
+
+    for (let i = 0; i < 200; i++) {
+      const pubkey = Keypair.random().publicKey();
+      let amount: bigint;
+      if (i < boundaryAmounts.length) {
+        amount = boundaryAmounts[i]!;
+      } else {
+        const hi = BigInt.asIntN(64, nextU64(rng));
+        const lo = nextU64(rng);
+        amount = (hi << 64n) | lo;
+      }
+
+      const payload = leafPayload(pubkey, amount);
+      expect(payload.length).toBe(64);
+      // 44-byte Address XDR: SCV_ADDRESS(18) | SC_ADDRESS_TYPE_ACCOUNT(0) | PUBLIC_KEY_TYPE_ED25519(0) | 32-byte key
+      expect(payload.subarray(0, 12).toString('hex')).toBe('000000120000000000000000');
+      expect(payload.subarray(12, 44).equals(StrKey.decodeEd25519PublicKey(pubkey))).toBe(true);
+      // 20-byte i128 XDR: matches stellar-sdk nativeToScVal(amount, { type: 'i128' })
+      expect(payload.subarray(44, 48).toString('hex')).toBe('0000000a');
+      expect(
+        payload.subarray(44, 64).equals(Buffer.from(nativeToScVal(amount, { type: 'i128' }).toXDR())),
+      ).toBe(true);
+
+      const digest = leafHash(pubkey, amount);
+      expect(digest.length).toBe(32);
+    }
   });
 });
