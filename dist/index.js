@@ -103982,6 +103982,8 @@ async function ingestCycle(octokit, repos, sinceIso) {
 
 function countIssuesByContributor(contributions, registry) {
     const totals = new Map();
+    // issueKey -> lowercased author handle -> the PR numbers claiming that issue.
+    const claimsByIssue = new Map();
     for (const contribution of contributions) {
         // Distinctness is per (owner, repo, issueNumber) — issue numbers are only
         // unique within a repo.
@@ -103993,6 +103995,12 @@ function countIssuesByContributor(contributions, registry) {
         entry.issues.add(issueKey);
         entry.repos.add(`${contribution.owner}/${contribution.repo}`);
         totals.set(contribution.prAuthor, entry);
+        const authorKey = contribution.prAuthor.toLowerCase();
+        const claimers = claimsByIssue.get(issueKey) ?? new Map();
+        const claimer = claimers.get(authorKey) ?? { github: contribution.prAuthor, prs: new Set() };
+        claimer.prs.add(contribution.prNumber);
+        claimers.set(authorKey, claimer);
+        claimsByIssue.set(issueKey, claimers);
     }
     const countsByGithub = new Map();
     const unregistered = [];
@@ -104005,7 +104013,20 @@ function countIssuesByContributor(contributions, registry) {
         const current = countsByGithub.get(contributor.github) ?? 0;
         countsByGithub.set(contributor.github, current + issues.size);
     }
-    return { countsByGithub, unregistered };
+    const warnings = [];
+    for (const issueKey of [...claimsByIssue.keys()].sort()) {
+        const claimers = [...claimsByIssue.get(issueKey).values()];
+        if (claimers.length < 2)
+            continue;
+        const details = claimers
+            .sort((a, b) => a.github.toLowerCase().localeCompare(b.github.toLowerCase()))
+            .map((claimer) => `${claimer.github} (#${[...claimer.prs].sort((a, b) => a - b).join(', #')})`)
+            .join(', ');
+        warnings.push(`issue ${issueKey} is referenced as closed by PRs from different authors (${details}); ` +
+            `if more than one is a registered contributor this inflates totalIssuesClosed — ` +
+            `verify attribution before payout`);
+    }
+    return { countsByGithub, unregistered, warnings };
 }
 
 ;// CONCATENATED MODULE: ./src/manifest.ts
@@ -104902,7 +104923,9 @@ async function main() {
     for (const warning of warnings)
         core_warning(warning);
     info(`ingested ${mergedPrCount} merged PR(s) in window; ${contributions.length} (PR, issue) contribution(s) with closing references`);
-    const { countsByGithub, unregistered } = countIssuesByContributor(contributions, registry);
+    const { countsByGithub, unregistered, warnings: countWarnings } = countIssuesByContributor(contributions, registry);
+    for (const warning of countWarnings)
+        core_warning(warning);
     if (unregistered.length > 0) {
         core_warning(`unregistered PR authors are NOT paid this cycle; add them to ${configPath} before the next cycle:`);
         for (const entry of unregistered) {
