@@ -130,6 +130,9 @@ What to check in the log:
 - `issues counted: handle=N, ...` — the denominator. Confirm nobody is missing.
 - Warnings for unregistered authors, each with their handle and issue count. Add
   them to the registry before the real cycle; they are paid nothing this cycle.
+- Warnings for PRs updated after merge (possible post-merge body edits), each
+  with the PR and `updated_at` timestamp — check whether closing keywords were
+  added after merge, since that changes payout math.
 - The summary line `pool=... totalIssuesClosed=... dustRemainder=... (left in
   vault), merkleRoot=...`. `dustRemainder` is expected to be small; a large one
   means the pool barely divides among the counts.

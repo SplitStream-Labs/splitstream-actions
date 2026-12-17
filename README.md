@@ -133,6 +133,9 @@ GITHUB_TOKEN / ORACLE_SECRET ┘                                                
 3. **Ingest** — for every repo in the registry, crawls merged PRs inside the
    window and matches GitHub closing keywords in PR bodies. Issue numbers are
    always resolved as owner/repo/issueNumber — numbers are only unique per repo.
+   A PR whose `updated_at` is later than `merged_at` has that timestamp recorded
+   as `bodyEditedAt` and produces a warning, because a post-merge body edit could
+   have added closing keywords and changed payout math.
 4. **Payouts** — the
    [count-based payout rule](#the-count-based-payout-rule) is applied per
    contributor. The leaf format is unchanged by that formula: the contract only

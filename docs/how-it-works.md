@@ -32,7 +32,10 @@ One workflow run closes one cycle. Everything below happens inside
    per_page: 100 })`), keeps those whose `merged_at` is at or after the window
    start, and matches GitHub closing keywords in each PR body. A PR closed
    without merging, one with an unparseable `merged_at`, or one with no author
-   is skipped with a warning.
+   is skipped with a warning. A PR whose `updated_at` postdates `merged_at` is
+   recorded with a `bodyEditedAt` timestamp and warned about: GitHub's REST API
+   does not expose a separate body-edit timestamp, so a post-merge update is
+   surfaced for review as a possible changed closing reference.
 4. **Count**. `countIssuesByContributor()` (`src/counts.ts`) reduces the
    (PR, issue) pairs to distinct issues per PR author. Distinctness is per
    `owner/repo#issueNumber`, because issue numbers are only unique within a
