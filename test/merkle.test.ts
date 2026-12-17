@@ -79,6 +79,31 @@ describe('sorted-pair tree', () => {
     expect(a.equals(c)).toBe(true);
   });
 
+  it('is independent of input order across repeated shuffles (#115)', () => {
+    const leaves = GOLDEN.tree4.leaves.map((l) => ({ stellar: l.stellar, amount: BigInt(l.amount) }));
+    const expected = buildMerkleRoot(leaves).root.toString('hex');
+
+    // Deterministic xorshift64* PRNG so the shuffle sequence is reproducible.
+    let state = 0x9e3779b97f4a7c15n;
+    const next = (): number => {
+      state ^= state >> 12n;
+      state ^= (state << 25n) & 0xffffffffffffffffn;
+      state ^= state >> 27n;
+      return Number(((state * 0x2545f4914f6cdd1dn) & 0xffffffffffffffffn) % 0x100000000n);
+    };
+
+    for (let round = 0; round < 100; round++) {
+      const shuffled = [...leaves];
+      for (let i = shuffled.length - 1; i > 0; i--) {
+        const j = next() % (i + 1);
+        const tmp = shuffled[i]!;
+        shuffled[i] = shuffled[j]!;
+        shuffled[j] = tmp;
+      }
+      expect(buildMerkleRoot(shuffled).root.toString('hex')).toBe(expected);
+    }
+  });
+
   it('pairs children in ascending byte order at every level', () => {
     // Two leaves: the root must be sha256(sorted(leafA, leafB)), which differs
     // from sha256(unsorted(leafA, leafB)) — proving we sort, not concat in order.
