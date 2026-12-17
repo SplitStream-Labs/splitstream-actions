@@ -7,6 +7,7 @@ interface StubPr {
   title: string;
   body: string | null;
   merged_at: string | null;
+  updated_at?: string | null;
   user: { login: string } | null;
 }
 
@@ -134,5 +135,52 @@ describe('findMergedPullRequests (cycle window)', () => {
 
   it('fails loudly on an unparseable window boundary', async () => {
     await expect(window([pr(1, '2026-08-05T00:00:00Z')], 'yesterday')).rejects.toThrow(IngestError);
+  });
+
+  it('records the post-merge update timestamp and warns when updated_at is after merged_at (#69)', async () => {
+    const result = await window(
+      [{ ...pr(1, '2026-08-05T00:00:00Z'), updated_at: '2026-08-06T09:30:00Z' }],
+      '2026-08-01T00:00:00Z',
+    );
+    expect(result.prs).toHaveLength(1);
+    expect(result.prs[0]!.updatedAt).toBe('2026-08-06T09:30:00Z');
+    expect(result.prs[0]!.bodyEditedAt).toBe('2026-08-06T09:30:00Z');
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]).toContain('updated after merge');
+    expect(result.warnings[0]).toContain('2026-08-06T09:30:00Z');
+    expect(result.warnings[0]).toContain('PR #1');
+  });
+
+  it('does not flag a PR whose updated_at is at or before merge time (#69)', async () => {
+    const equal = await window(
+      [{ ...pr(1, '2026-08-05T00:00:00Z'), updated_at: '2026-08-05T00:00:00Z' }],
+      '2026-08-01T00:00:00Z',
+    );
+    expect(equal.prs[0]!.bodyEditedAt).toBeNull();
+    expect(equal.warnings).toEqual([]);
+
+    const before = await window(
+      [{ ...pr(2, '2026-08-05T00:00:00Z'), updated_at: '2026-08-04T23:59:59Z' }],
+      '2026-08-01T00:00:00Z',
+    );
+    expect(before.prs[0]!.bodyEditedAt).toBeNull();
+    expect(before.warnings).toEqual([]);
+  });
+
+  it('leaves bodyEditedAt null when updated_at is absent (#69)', async () => {
+    const result = await window([pr(1, '2026-08-05T00:00:00Z')], '2026-08-01T00:00:00Z');
+    expect(result.prs[0]!.updatedAt).toBeNull();
+    expect(result.prs[0]!.bodyEditedAt).toBeNull();
+    expect(result.warnings).toEqual([]);
+  });
+
+  it('warns and skips post-merge detection when updated_at is unparseable (#69)', async () => {
+    const result = await window(
+      [{ ...pr(1, '2026-08-05T00:00:00Z'), updated_at: 'not-a-timestamp' }],
+      '2026-08-01T00:00:00Z',
+    );
+    expect(result.prs[0]!.bodyEditedAt).toBeNull();
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]).toContain('unparseable updated_at');
   });
 });
