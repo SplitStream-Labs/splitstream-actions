@@ -92,6 +92,9 @@ tracked repos, inside the cycle window.** That is the whole rule.
 - Each distinct issue closed by a contributor's PRs increments their count
   exactly once, and counts are summed across every repo in the registry before
   shares are computed.
+- If the same issue is referenced as closed by PRs from different authors, the
+  Action emits a warning naming the issue and the claiming PRs for review —
+  competing claims can inflate the denominator and are never resolved silently.
 - Credit is attributed to the **PR author** (the PR closes the issue, the PR
   author did the work), not the issue author. PR authors missing from the
   registry are never paid; they are reported loudly so they can be added before
