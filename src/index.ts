@@ -14,7 +14,7 @@ import { ingestCycle } from './ingest.js';
 import { countIssuesByContributor } from './counts.js';
 import { buildManifest, computePayouts, readLastManifestWindow } from './manifest.js';
 import { buildMerkleRoot } from './merkle.js';
-import { queryCycleInfo, relayCycleRoot } from './relay.js';
+import { DEFAULT_MAX_FEE, queryCycleInfo, relayCycleRoot } from './relay.js';
 import { formatFinding, isBlocking, scanDirectory } from './scanner.js';
 
 /**
@@ -79,6 +79,10 @@ async function main(): Promise<void> {
   const cycleIdInput = core.getInput('cycle_id');
   const sinceInput = core.getInput('since');
   const malwareScan = core.getInput('malware_scan').trim() !== 'false';
+  const maxFee = parseStroops(
+    core.getInput('max_fee').trim() || DEFAULT_MAX_FEE.toString(),
+    'max_fee',
+  );
 
   const githubToken = process.env.GITHUB_TOKEN;
   if (githubToken === undefined || githubToken === '') {
@@ -193,11 +197,27 @@ async function main(): Promise<void> {
 
   // --- ingestion + issue counts ---
   const octokit = getOctokit(githubToken);
-  const { contributions, mergedPrCount, warnings } = await ingestCycle(octokit, registry.repos, sinceIso);
+  const { contributions, mergedPrCount, revertedPrs, warnings } = await ingestCycle(
+    octokit,
+    registry.repos,
+    sinceIso,
+  );
   for (const warning of warnings) core.warning(warning);
   core.info(
     `ingested ${mergedPrCount} merged PR(s) in window; ${contributions.length} (PR, issue) contribution(s) with closing references`,
   );
+  if (revertedPrs.length > 0) {
+    // Counts are never reduced by a revert — the policy is documented in
+    // docs/how-it-works.md and src/counts.ts. Surface every revert loudly so
+    // the decision to leave the count in place is visible in the run log.
+    core.warning(
+      `revert PR(s) merged in this window — per policy a revert never un-counts the issues it undoes; ` +
+        `counts below are unchanged (see docs/how-it-works.md):`,
+    );
+    for (const pr of revertedPrs) {
+      core.warning(`  - ${pr.owner}/${pr.repo}#${pr.number} by ${pr.author} ("${pr.title}")`);
+    }
+  }
 
   const { countsByGithub, unregistered } = countIssuesByContributor(contributions, registry);
   if (unregistered.length > 0) {
@@ -262,6 +282,7 @@ async function main(): Promise<void> {
     root: merkle.root,
     totalAmount,
     feeBumpKeypair,
+    maxFee,
   });
   core.info(
     `relayed merkle root on-chain: tx=${relayResult.hash} status=${relayResult.status} ledger=${relayResult.ledger}`,

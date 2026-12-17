@@ -16,6 +16,20 @@ import { findContributor, type SplitstreamConfig } from './registry.js';
  * in the org before shares are computed. Contributors are attributed to the PR
  * author — the PR closes the issue, the PR author did the work — not the issue
  * author.
+ *
+ * Revert policy (decided): a merged revert PR never un-counts the issues the
+ * work it undoes closed. The qualifying rule above is frozen and event-based —
+ * an issue counted when it was closed inside the window — and a revert does
+ * not reopen the issue (GitHub never reopens issues on a revert). Un-counting
+ * would also require mapping a revert back to its original PR through
+ * extra commit→PR API calls whose failure modes must never silently change a
+ * payout, and would retroactively edit a manifest (and possibly an on-chain
+ * root) that git history and the chain already record. A revert PR is
+ * therefore reported loudly (`isRevertPullRequest` in ingest.ts → the
+ * `revertedPrs` warning in index.ts) and treated like any other merged PR
+ * under the frozen rule: if it carries closing keywords it counts for its own
+ * author, and the original contribution stands. Corrections belong to a human
+ * decision in a later cycle, never to the math of a cycle already computed.
  */
 
 export interface CountsAttribution {

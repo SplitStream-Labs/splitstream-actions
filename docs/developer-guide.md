@@ -48,9 +48,10 @@ contracts/vault/src/           the Soroban vault (lib, storage, merkle, claims)
 contracts/vault/src/test.rs    Rust tests incl. the shared golden Merkle fixture
 ```
 
-Unit suites cover `registry`, `counts`, `manifest`, `merkle` (golden), and
-`ingest`. `test/relay.integration.test.ts` also holds two always-on unit blocks —
-the oracle self-verification check and `parseCycleInfo` — which run under plain
+Unit suites cover `registry`, `counts`, `manifest`, `merkle` (golden + a
+measured 10k-leaf scale guard), and `ingest`. `test/relay.integration.test.ts`
+also holds always-on unit blocks — the oracle self-verification check, the root
+ScVal pin, the relay fee cap, and `parseCycleInfo` — which run under plain
 `npm test` against stubbed RPC servers; only the testnet blocks in that file are
 gated.
 
@@ -91,6 +92,17 @@ Procedure after any change to `src/merkle.ts`, or to splitstream-core's
 
 `splitstream-core`'s `merkle.rs` is frozen; treat any change to it as a breaking
 protocol change and re-run this cross-check before trusting a relayed root.
+
+### Scale guard (10k leaves)
+
+`test/merkle.test.ts` builds a 10,000-leaf tree and pins three things: the
+wall-clock build time (measured, generous 3s budget so CI noise cannot flake),
+the level shape (each level must be exactly `ceil(prev / 2)`), and the hash
+work (`hashCount` on the returned tree must be exactly `2n - 1`). Together they
+catch accidental quadratic behavior — a pairing loop that re-processes a level
+breaks the level shape and inflates `hashCount`; a pathological comparator
+blows the time budget. `buildMerkleRoot()` decodes each public key exactly once
+before sorting, never inside the comparator.
 
 ## Gated integration tests (testnet)
 

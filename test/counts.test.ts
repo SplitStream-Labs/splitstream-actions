@@ -90,3 +90,49 @@ describe('countIssuesByContributor', () => {
     expect(attribution.unregistered).toHaveLength(0);
   });
 });
+
+describe('revert policy (a revert never un-counts)', () => {
+  it('leaves the original count in place when the same author reverts the PR later', () => {
+    const attribution = countIssuesByContributor(
+      [
+        contribution({ prNumber: 10, issueNumber: 1, prTitle: 'Add feature X' }),
+        contribution({ prNumber: 11, issueNumber: 1, prTitle: 'Revert "Add feature X"' }),
+      ],
+      REGISTRY,
+    );
+    // Issue #1 counted exactly once; the revert subtracts nothing.
+    expect(attribution.countsByGithub.get('octocat')).toBe(1);
+  });
+
+  it('does not cancel the original when a different author merges the revert', () => {
+    const attribution = countIssuesByContributor(
+      [
+        contribution({ prNumber: 10, issueNumber: 1, prTitle: 'Add feature X' }),
+        contribution({ prNumber: 11, prAuthor: 'some-dev', issueNumber: 1, prTitle: 'Revert "Add feature X"' }),
+      ],
+      REGISTRY,
+    );
+    expect(attribution.countsByGithub.get('octocat')).toBe(1);
+    expect(attribution.countsByGithub.get('some-dev')).toBe(1); // frozen rule: no special-casing
+  });
+
+  it('treats a revert PR like any other PR under the frozen keyword rule', () => {
+    // A revert that carries its own closing keyword counts for its own author
+    // exactly like any other merged PR — counting never special-cases reverts;
+    // only reporting does (isRevertPullRequest in ingest.ts).
+    const attribution = countIssuesByContributor(
+      [
+        contribution({ prNumber: 10, issueNumber: 1, prTitle: 'Add feature X' }),
+        contribution({
+          prNumber: 11,
+          prAuthor: 'some-dev',
+          issueNumber: 2,
+          prTitle: 'Revert "Add feature X"',
+        }),
+      ],
+      REGISTRY,
+    );
+    expect(attribution.countsByGithub.get('octocat')).toBe(1);
+    expect(attribution.countsByGithub.get('some-dev')).toBe(1);
+  });
+});

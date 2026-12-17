@@ -96,6 +96,13 @@ tracked repos, inside the cycle window.** That is the whole rule.
   author did the work), not the issue author. PR authors missing from the
   registry are never paid; they are reported loudly so they can be added before
   the next cycle.
+- **A revert PR never un-counts.** If a merged PR's work is later reverted, the
+  issues it closed stay counted — counts record close events inside the window,
+  a revert does not reopen the issue, and cycles are already settled in git
+  history and on-chain. Reverts are detected and warned about in the run log so
+  the decision stays visible; corrections belong to a later cycle, not to the
+  math of a computed one (see
+  [how-it-works.md](docs/how-it-works.md#revert-prs)).
 
 The formula, applied in BigInt, never JS number:
 
@@ -148,9 +155,14 @@ GITHUB_TOKEN / ORACLE_SECRET ┘                                                
    submits via Soroban RPC, **polls until the transaction lands**, and fails the
    run if it doesn't. Before any RPC call, the configured secret is asserted to
    resolve to the registry's `oracleAccount` — a mismatch fails loudly instead of
-      relaying from the wrong identity. The tx hash + ledger are written to the job
+      relaying from the wrong identity. Before signing, the ScVal bytes in the
+   transaction envelope are pinned byte-for-byte against the Merkle root
+   buffer, and the total fee must fit under the `max_fee` input (default
+   10,000,000 stroops = 1 XLM) so a fee spike cannot drain the oracle account.
+   The tx hash + ledger are written to the job
    summary. An optional `FEE_BUMP_SECRET_KEY` wraps the tx in a fee bump when
-   the relay account's own balance is a concern. Once the transaction lands, the
+   the relay account's own balance is a concern — the bump's outer fee is
+   capped by `max_fee` too. Once the transaction lands, the
    action reads `get_cycle_info(cycleId)` back and fails unless the stored root
    and `total_amount` are exactly what it submitted — a `SUCCESS` status alone
    does not prove the right vault stored the right root.
@@ -290,6 +302,7 @@ See [`action.yml`](action.yml) for the full reference. Key inputs:
 | `rpc_url` | no | Soroban RPC override; defaults from `network`. |
 | `manifest_dir` | no | Manifest output dir (default `manifests`). |
 | `malware_scan` | no | Scan the checkout for malware indicators before building the manifest and fail on high/critical findings (default `true`). |
+| `max_fee` | no | Maximum total fee (stroops) the relay may pay for `post_cycle_root`, including a fee-bump outer fee; the run fails before signing above the cap (default `10000000` = 1 XLM). |
 
 Outputs: `cycle_id`, `manifest_path`, `merkle_root`, `dust_remainder`, `dry_run`.
 
