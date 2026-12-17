@@ -37,7 +37,10 @@ One workflow run closes one cycle. Everything below happens inside
    (PR, issue) pairs to distinct issues per PR author. Distinctness is per
    `owner/repo#issueNumber`, because issue numbers are only unique within a
    repo. Counts are summed across every repo. PR authors missing from the
-   registry are warned about and paid nothing.
+   registry are warned about and paid nothing. If the same issue is referenced as
+   closed by PRs from different authors, the run warns with the issue key and
+   the claiming authors/PRs — such competing claims can inflate
+   `totalIssuesClosed` and need review before payout.
 5. **Compute shares**. `computePayouts()` (`src/manifest.ts`) applies the payout
    rule below. A pool that is not a positive integer, or a cycle in which no
    issue was closed, throws instead of producing a distribution.

@@ -199,7 +199,9 @@ async function main(): Promise<void> {
     `ingested ${mergedPrCount} merged PR(s) in window; ${contributions.length} (PR, issue) contribution(s) with closing references`,
   );
 
-  const { countsByGithub, unregistered } = countIssuesByContributor(contributions, registry);
+  const { countsByGithub, unregistered, warnings: countWarnings } =
+    countIssuesByContributor(contributions, registry);
+  for (const warning of countWarnings) core.warning(warning);
   if (unregistered.length > 0) {
     core.warning(
       `unregistered PR authors are NOT paid this cycle; add them to ${configPath} before the next cycle:`,
