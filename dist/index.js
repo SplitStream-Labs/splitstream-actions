@@ -103946,6 +103946,21 @@ async function findMergedPullRequests(octokit, repos, sinceIso) {
                 warnings.push(`PR #${pr.number} in ${owner}/${repo} has no author; skipped`);
                 continue;
             }
+            const updatedAt = pr.updated_at ?? null;
+            let bodyEditedAt = null;
+            if (updatedAt !== null) {
+                const updatedAtMs = Date.parse(updatedAt);
+                if (Number.isNaN(updatedAtMs)) {
+                    warnings.push(`PR #${pr.number} in ${owner}/${repo} has an unparseable updated_at '${updatedAt}'; ` +
+                        `post-merge edit detection skipped`);
+                }
+                else if (updatedAtMs > mergedAtMs) {
+                    bodyEditedAt = updatedAt;
+                    warnings.push(`PR #${pr.number} in ${owner}/${repo} was updated after merge at ${updatedAt} ` +
+                        `(merged_at ${pr.merged_at}); its body may have been edited post-merge and changed ` +
+                        `closing references — verify before payout`);
+                }
+            }
             prs.push({
                 owner,
                 repo,
@@ -103954,6 +103969,8 @@ async function findMergedPullRequests(octokit, repos, sinceIso) {
                 author,
                 mergedAt: pr.merged_at,
                 body: pr.body ?? null,
+                updatedAt,
+                bodyEditedAt,
             });
         }
     }
@@ -103982,6 +103999,8 @@ async function ingestCycle(octokit, repos, sinceIso) {
 
 function countIssuesByContributor(contributions, registry) {
     const totals = new Map();
+    // issueKey -> lowercased author handle -> the PR numbers claiming that issue.
+    const claimsByIssue = new Map();
     for (const contribution of contributions) {
         // Distinctness is per (owner, repo, issueNumber) — issue numbers are only
         // unique within a repo.
@@ -103993,6 +104012,12 @@ function countIssuesByContributor(contributions, registry) {
         entry.issues.add(issueKey);
         entry.repos.add(`${contribution.owner}/${contribution.repo}`);
         totals.set(contribution.prAuthor, entry);
+        const authorKey = contribution.prAuthor.toLowerCase();
+        const claimers = claimsByIssue.get(issueKey) ?? new Map();
+        const claimer = claimers.get(authorKey) ?? { github: contribution.prAuthor, prs: new Set() };
+        claimer.prs.add(contribution.prNumber);
+        claimers.set(authorKey, claimer);
+        claimsByIssue.set(issueKey, claimers);
     }
     const countsByGithub = new Map();
     const unregistered = [];
@@ -104005,7 +104030,20 @@ function countIssuesByContributor(contributions, registry) {
         const current = countsByGithub.get(contributor.github) ?? 0;
         countsByGithub.set(contributor.github, current + issues.size);
     }
-    return { countsByGithub, unregistered };
+    const warnings = [];
+    for (const issueKey of [...claimsByIssue.keys()].sort()) {
+        const claimers = [...claimsByIssue.get(issueKey).values()];
+        if (claimers.length < 2)
+            continue;
+        const details = claimers
+            .sort((a, b) => a.github.toLowerCase().localeCompare(b.github.toLowerCase()))
+            .map((claimer) => `${claimer.github} (#${[...claimer.prs].sort((a, b) => a - b).join(', #')})`)
+            .join(', ');
+        warnings.push(`issue ${issueKey} is referenced as closed by PRs from different authors (${details}); ` +
+            `if more than one is a registered contributor this inflates totalIssuesClosed — ` +
+            `verify attribution before payout`);
+    }
+    return { countsByGithub, unregistered, warnings };
 }
 
 ;// CONCATENATED MODULE: ./src/manifest.ts
@@ -104481,9 +104519,18 @@ async function ledgerCloseTime(server, ledgerSeq) {
  * polling, not fire-and-forget.
  */
 async function relayCycleRoot(opts) {
-    const { server, vault, keypair, expectedOracleAccount, networkPassphrase, cycleId, root, totalAmount, } = opts;
+    const { server, vault, keypair, expectedOracleAccount, expectedVaultContract, networkPassphrase, cycleId, root, totalAmount, } = opts;
     if (root.length !== 32) {
         throw new RelayError(`merkle root must be exactly 32 bytes, got ${root.length}`);
+    }
+    // Vault preflight — before any RPC call or signature. A typo'd or stale
+    // vaultContract in the registry (or the wrong Contract target being relayed
+    // to) must fail here, not after a confirmed transaction hits the wrong
+    // contract. Every relay path goes through this function.
+    const actualVaultContract = vault.contractId();
+    if (actualVaultContract !== expectedVaultContract) {
+        throw new RelayError(`vault contract id mismatch: relay target is ${actualVaultContract}, ` +
+            `but the registry's vaultContract is ${expectedVaultContract}; refusing to sign or relay`);
     }
     // Oracle self-verification — before any RPC call. A mismatch means the
     // configured ORACLE_SECRET_KEY does not belong to the registered oracle
@@ -104902,7 +104949,9 @@ async function main() {
     for (const warning of warnings)
         core_warning(warning);
     info(`ingested ${mergedPrCount} merged PR(s) in window; ${contributions.length} (PR, issue) contribution(s) with closing references`);
-    const { countsByGithub, unregistered } = countIssuesByContributor(contributions, registry);
+    const { countsByGithub, unregistered, warnings: countWarnings } = countIssuesByContributor(contributions, registry);
+    for (const warning of countWarnings)
+        core_warning(warning);
     if (unregistered.length > 0) {
         core_warning(`unregistered PR authors are NOT paid this cycle; add them to ${configPath} before the next cycle:`);
         for (const entry of unregistered) {
@@ -104947,6 +104996,7 @@ async function main() {
         vault,
         keypair,
         expectedOracleAccount: registry.oracleAccount,
+        expectedVaultContract: registry.vaultContract,
         networkPassphrase: networkPassphrase(registry.network),
         cycleId,
         root: merkle.root,
