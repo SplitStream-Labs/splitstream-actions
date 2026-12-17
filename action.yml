@@ -58,6 +58,15 @@ inputs:
       findings. Set to "false" to skip.
     required: false
     default: "true"
+  max_fee:
+    description: >-
+      Maximum total fee (stroops, as a string) the on-chain relay may pay for
+      post_cycle_root, including any fee-bump outer fee. The relay fails before
+      signing when the prepared transaction's fee exceeds this cap, so a fee
+      spike cannot drain the oracle (or fee-bump) account. Default is
+      10000000 stroops (1 XLM).
+    required: false
+    default: "10000000"
 
 outputs:
   cycle_id:

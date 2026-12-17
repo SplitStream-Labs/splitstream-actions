@@ -51,6 +51,13 @@ export interface Contribution {
 export interface IngestedCycle {
   contributions: Contribution[];
   mergedPrCount: number;
+  /**
+   * Merged PRs in the window that look like reverts (GitHub's Revert button or
+   * `git revert` output). Detection is best-effort and changes no counts — see
+   * the revert policy in `src/counts.ts`: a revert never un-counts. These are
+   * surfaced so the run log shows which paid work was undone.
+   */
+  revertedPrs: Array<{ owner: string; repo: string; number: number; author: string; title: string }>;
   warnings: string[];
 }
 
@@ -71,6 +78,20 @@ export function extractClosingIssueRefs(body: string | null): number[] {
     refs.add(Number(match[1]));
   }
   return [...refs];
+}
+
+/**
+ * Best-effort detection of a revert PR: GitHub's Revert button produces the
+ * title `Revert "<original title>"` with the body `This reverts commit <sha>`,
+ * and `git revert` produces the same body line. A PR that matches is reported
+ * (never netted — see the revert policy in `src/counts.ts`).
+ */
+const REVERT_TITLE_RE = /^revert\s+"/i;
+const REVERT_BODY_RE = /\bthis reverts commit\b/i;
+
+export function isRevertPullRequest(pr: { title: string; body: string | null }): boolean {
+  if (REVERT_TITLE_RE.test(pr.title.trim())) return true;
+  return pr.body !== null && REVERT_BODY_RE.test(pr.body);
 }
 
 export async function findMergedPullRequests(
@@ -155,7 +176,17 @@ export async function ingestCycle(
   const { prs, warnings } = await findMergedPullRequests(octokit, repos, sinceIso);
 
   const contributions: Contribution[] = [];
+  const revertedPrs: IngestedCycle['revertedPrs'] = [];
   for (const pr of prs) {
+    if (isRevertPullRequest(pr)) {
+      revertedPrs.push({
+        owner: pr.owner,
+        repo: pr.repo,
+        number: pr.number,
+        author: pr.author,
+        title: pr.title,
+      });
+    }
     const refs = extractClosingIssueRefs(pr.body);
     for (const issueNumber of refs) {
       contributions.push({
@@ -169,5 +200,5 @@ export async function ingestCycle(
     }
   }
 
-  return { contributions, mergedPrCount: prs.length, warnings };
+  return { contributions, mergedPrCount: prs.length, revertedPrs, warnings };
 }

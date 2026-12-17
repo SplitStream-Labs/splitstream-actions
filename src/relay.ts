@@ -4,11 +4,11 @@ import {
   Contract,
   FeeBumpTransaction,
   Keypair,
-  nativeToScVal,
   rpc,
   scValToBigInt,
   TimeoutInfinite,
   TransactionBuilder,
+  type Transaction,
   xdr,
 } from '@stellar/stellar-sdk';
 import { scvI128 } from './merkle.js';
@@ -45,6 +45,14 @@ export class RelayError extends Error {
   }
 }
 
+/**
+ * Default ceiling on the total stroops one relay may pay: 1 XLM. A fee spike
+ * (a Soroban resource-fee estimate that suddenly balloons) must never be able
+ * to drain the oracle account — anything above this is refused before a
+ * signature is produced, unless the operator raises `max_fee` explicitly.
+ */
+export const DEFAULT_MAX_FEE = 10_000_000n;
+
 export interface CycleInfo {
   /** 32-byte Merkle root of the payout manifest (BytesN<32>). */
   root: Buffer;
@@ -71,6 +79,57 @@ export function scvU64(value: number | bigint): xdr.ScVal {
     throw new RelayError(`invalid u64 value: ${value}`);
   }
   return xdr.ScVal.scvU64(asBigInt);
+}
+
+/**
+ * Pins the ScVal bytes that will reach the contract against the Merkle root
+ * buffer.
+ *
+ * The transaction is serialized, re-parsed from XDR (the exact bytes that get
+ * signed and submitted), and walked to the `post_cycle_root` invocation; its
+ * `root` argument must be ScVal Bytes whose value is byte-for-byte the buffer
+ * this run computed. Anything else — an SDK encoding change, an argument
+ * reorder, a wrong buffer handed to `vault.call` — throws {@link RelayError}
+ * before a signature is ever produced. This is the assertion that "we relayed
+ * the root we computed" holds at the byte level, not just by construction.
+ */
+export function assertRootArgPinned(tx: Transaction, root: Buffer): void {
+  if (root.length !== 32) {
+    throw new RelayError(`merkle root must be exactly 32 bytes, got ${root.length}`);
+  }
+  const envelope = xdr.TransactionEnvelope.fromXdr(tx.toEnvelope().toXdr());
+  if (envelope.type !== 'envelopeTypeTx') {
+    throw new RelayError(`expected a v1 transaction envelope, got '${envelope.type}'`);
+  }
+  const operations = envelope.value.tx.operations;
+  if (operations.length !== 1) {
+    throw new RelayError(`expected exactly one operation, got ${operations.length}`);
+  }
+  const body = operations[0]!.body;
+  if (body.type !== 'invokeHostFunction') {
+    throw new RelayError(`expected an invokeHostFunction operation, got '${body.type}'`);
+  }
+  const hostFunction = body.invokeHostFunctionOp.hostFunction;
+  if (hostFunction.type !== 'hostFunctionTypeInvokeContract') {
+    throw new RelayError(`expected a contract invocation, got '${hostFunction.type}'`);
+  }
+  const args = hostFunction.invokeContract.args;
+  const rootArg = args[1];
+  if (rootArg === undefined) {
+    throw new RelayError(
+      `post_cycle_root invocation carries ${args.length} argument(s); the root argument is missing`,
+    );
+  }
+  if (rootArg.type !== 'scvBytes') {
+    throw new RelayError(`post_cycle_root root argument must be ScVal Bytes, got '${rootArg.type}'`);
+  }
+  const pinned = Buffer.from(rootArg.bytes.value);
+  if (pinned.length !== 32 || !pinned.equals(root)) {
+    throw new RelayError(
+      `post_cycle_root root argument (${pinned.length} bytes, ${pinned.toString('hex')}) does not ` +
+        `match the Merkle root buffer (${root.length} bytes, ${root.toString('hex')}); refusing to sign`,
+    );
+  }
 }
 
 /**
@@ -307,10 +366,15 @@ export interface RelayResult {
  * public key is asserted to match the registry's `oracleAccount` — relaying
  * from the wrong identity means either the wrong secret was configured or the
  * registry is stale, and either way the on-chain post would be signed by an
- * unauthorized account. An optional `feeBumpKeypair` (FEE_BUMP_SECRET_KEY)
- * wraps the transaction in a fee bump when the relay account's own balance is
- * a concern. Fails loudly unless the transaction lands with status SUCCESS —
- * polling, not fire-and-forget.
+ * unauthorized account. The root ScVal in the built transaction is pinned
+ * byte-for-byte against the Merkle root buffer ({@link assertRootArgPinned})
+ * before signing, and the total fee the transaction will cost is capped at
+ * `maxFee` (default {@link DEFAULT_MAX_FEE}) so a fee spike cannot drain the
+ * oracle — or the fee-bump account — beyond what the operator allowed. An
+ * optional `feeBumpKeypair` (FEE_BUMP_SECRET_KEY) wraps the transaction in a
+ * fee bump when the relay account's own balance is a concern. Fails loudly
+ * unless the transaction lands with status SUCCESS — polling, not
+ * fire-and-forget.
  */
 export async function relayCycleRoot(opts: {
   server: rpc.Server;
@@ -323,6 +387,8 @@ export async function relayCycleRoot(opts: {
   root: Buffer;
   totalAmount: bigint;
   feeBumpKeypair?: Keypair;
+  /** Maximum total fee (stroops) the relay may pay; defaults to DEFAULT_MAX_FEE. */
+  maxFee?: bigint;
 }): Promise<RelayResult> {
   const {
     server,
@@ -336,6 +402,10 @@ export async function relayCycleRoot(opts: {
   } = opts;
   if (root.length !== 32) {
     throw new RelayError(`merkle root must be exactly 32 bytes, got ${root.length}`);
+  }
+  const maxFee = opts.maxFee ?? DEFAULT_MAX_FEE;
+  if (maxFee <= 0n) {
+    throw new RelayError(`max_fee must be a positive number of stroops, got ${maxFee}`);
   }
 
   // Oracle self-verification — before any RPC call. A mismatch means the
@@ -365,7 +435,9 @@ export async function relayCycleRoot(opts: {
       vault.call(
         'post_cycle_root',
         scvU64(cycleId),
-        nativeToScVal(root),
+        // Explicit Bytes(32) — the same value assertRootArgPinned() re-reads
+        // from the signed envelope below.
+        xdr.ScVal.scvBytes(root),
         scvI128(totalAmount),
       ),
     )
@@ -381,11 +453,43 @@ export async function relayCycleRoot(opts: {
       { cause: err },
     );
   }
+
+  // Fee cap — checked before anything is signed. prepareTransaction folds the
+  // simulated resource fee into the transaction's total fee, so a fee spike
+  // shows up here; without the cap it would be paid silently by the oracle.
+  const preparedFee = BigInt(prepared.fee);
+  if (preparedFee > maxFee) {
+    throw new RelayError(
+      `post_cycle_root would cost ${preparedFee} stroops, above the configured maximum of ` +
+        `${maxFee} stroops; refusing to relay (raise the max_fee input to allow a higher fee)`,
+    );
+  }
+
+  // Pin the ScVal bytes against the root buffer on the exact envelope that is
+  // about to be signed — not on the arguments we believe we passed.
+  assertRootArgPinned(prepared, root);
+
   prepared.sign(keypair);
 
   const feeBump = opts.feeBumpKeypair;
-  const toSubmit = feeBump === undefined ? prepared : new FeeBumpTransaction(prepared.toEnvelope(), networkPassphrase);
+  let toSubmit: Transaction | FeeBumpTransaction = prepared;
   if (feeBump !== undefined) {
+    // Wrap with the SDK's fee-bump builder so the outer envelope carries a
+    // proper fee-bump envelope (fee source + outer fee), charged to the
+    // fee-bump account rather than the oracle.
+    toSubmit = TransactionBuilder.buildFeeBumpTransaction(
+      feeBump,
+      String(BASE_FEE),
+      prepared,
+      networkPassphrase,
+    );
+    const bumpFee = BigInt(toSubmit.fee);
+    if (bumpFee > maxFee) {
+      throw new RelayError(
+        `fee-bump transaction would cost ${bumpFee} stroops, above the configured maximum of ` +
+          `${maxFee} stroops; refusing to relay (raise the max_fee input to allow a higher fee)`,
+      );
+    }
     toSubmit.sign(feeBump);
   }
 

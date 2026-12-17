@@ -37,7 +37,8 @@ One workflow run closes one cycle. Everything below happens inside
    (PR, issue) pairs to distinct issues per PR author. Distinctness is per
    `owner/repo#issueNumber`, because issue numbers are only unique within a
    repo. Counts are summed across every repo. PR authors missing from the
-   registry are warned about and paid nothing.
+   registry are warned about and paid nothing. A merged revert PR never
+   un-counts the issues it undoes — see [Revert PRs](#revert-prs) below.
 5. **Compute shares**. `computePayouts()` (`src/manifest.ts`) applies the payout
    rule below. A pool that is not a positive integer, or a cycle in which no
    issue was closed, throws instead of producing a distribution.
@@ -50,8 +51,13 @@ One workflow run closes one cycle. Everything below happens inside
 8. **Relay**. Unless `dry_run`, `relayCycleRoot()` (`src/relay.ts`) builds and
    signs `post_cycle_root(cycle_id, root, total_amount)`, submits it via Soroban
    RPC, polls until the transaction lands, and fails the run if it does not.
-   `total_amount` is the sum of the manifest's entry amounts — the pool minus
-   the dust remainder, not the pool. After confirmation it reads
+   Two guards run before anything is signed: the ScVal bytes in the built
+   envelope are re-parsed and pinned byte-for-byte against the Merkle root
+   buffer (`assertRootArgPinned`), and the transaction's total fee must fit
+   under the `max_fee` input (default 10,000,000 stroops = 1 XLM) so a fee
+   spike cannot drain the oracle — or fee-bump — account. `total_amount` is
+   the sum of the manifest's entry amounts — the pool minus the dust
+   remainder, not the pool. After confirmation it reads
    `get_cycle_info(cycle_id)` back and fails unless the stored `root` and
    `total_amount` are byte-for-byte what was submitted, so a relay is never
    reported as complete just because the transaction executed.
@@ -108,6 +114,35 @@ The undistributed 2 stroops are the **dust remainder**: recorded as
 `dustRemainder` in the manifest and left in the vault. It is never silently
 dropped and never auto-redistributed. Contributors with no qualifying issues do
 not appear in the manifest at all.
+
+## Revert PRs
+
+**Policy (decided): a revert PR never un-counts the issues its original PR
+closed.**
+
+When a merged PR's work is reverted later — GitHub's Revert button, or a manual
+`git revert` — the issues that original PR closed stay counted for the cycle
+that saw them close. The reasons, in order of weight:
+
+- The qualifying rule above is **frozen and event-based**: an issue counted
+  when it was closed by a merged PR with a closing keyword inside the window.
+  A revert does not reopen the issue (GitHub never reopens issues on a revert),
+  so the qualifying event is not undone.
+- Mapping a revert back to its original PR reliably needs extra commit→PR API
+  calls whose failure modes must never silently change a payout.
+- Cycles are settled in git history and on-chain: a committed manifest (and
+  possibly a posted root) cannot be retroactively edited without breaking the
+  audit trail the whole system rests on.
+
+Reverts are therefore **reported, not netted**: `isRevertPullRequest()`
+(`src/ingest.ts`) flags merged PRs shaped like `Revert "<original title>"` or
+carrying `This reverts commit …`, `ingestCycle()` returns them as
+`revertedPrs`, and the run log warns for each one. A revert PR that itself
+contains closing keywords counts for its own author like any other PR — the
+counting math has no revert special-case; only the reporting does. If reverted
+work must stop being paid, that is a human decision in a later cycle (reopen
+and re-close the issue through a fresh PR), never an adjustment to a cycle
+already computed.
 
 ## Cross-repo aggregation
 
