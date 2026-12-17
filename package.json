@@ -12,6 +12,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:integration": "vitest run test/relay.integration.test.ts",
+    "docs:check": "node scripts/check-docs.mjs",
     "build": "ncc build src/index.ts -o dist --license licenses.txt && npm run scan:build",
     "scan:build": "ncc build src/scan-cli.ts -o dist/scan",
     "scan": "node dist/scan/index.js",

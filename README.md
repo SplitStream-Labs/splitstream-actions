@@ -76,6 +76,11 @@ weekly `schedule` plus `workflow_dispatch`, with `CYCLE_POOL_AMOUNT` and
 Pass `dry_run: true` for a first run — it computes the manifest, dust remainder
 and Merkle root while skipping every ledger query and the relay.
 
+For a local token-based dry run that keeps the manifest outside the checkout,
+see [Running a local dry run](docs/local-dry-run.md). The complete
+`.github/splitstream.yml` field reference is in
+[Registry reference](docs/registry-reference.md).
+
 ## The count-based payout rule
 
 The single most important behavioural fact about this action. It is frozen, and

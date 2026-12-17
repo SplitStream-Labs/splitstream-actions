@@ -57,6 +57,9 @@ schedule path never supplies it. Run cycle 0 manually.
 
 ## The registry — `.github/splitstream.yml`
 
+See the [Registry reference](./registry-reference.md) for every field's type,
+constraints, and a complete valid example.
+
 ```yaml
 version: 1
 repos:
