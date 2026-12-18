@@ -30,7 +30,10 @@ One workflow run closes one cycle. Everything below happens inside
    [`contracts/vault/`](../contracts/vault/) does expose `get_latest_cycle`, so
    the head of the cycle trail can also be read from chain state. When no
    manifest exists yet (cycle 0), the `since` and `cycle_id` inputs supply the
-   boundary instead, and both are required.
+   boundary instead, and both are required. An explicit `since` earlier than
+   the last committed `generatedAt` (including in dry runs) is rejected as an
+   overlapping window that could double-count merged PRs; dry-run artifacts
+   never advance the window.
 3. **Ingest**. `ingestCycle()` (`src/ingest.ts`) lists closed PRs in every repo
    in `repos` (`octokit.paginate(octokit.rest.pulls.list, { state: 'closed',
    per_page: 100 })`), keeps those whose `merged_at` is at or after the window
@@ -49,7 +52,9 @@ One workflow run closes one cycle. Everything below happens inside
    `(stellar, amount)` pairs — format in
    [Manifest reference](./manifest-reference.md#merkle-leaf-format).
 7. **Write the manifest**. `manifests/cycle-<id>.json` (`cycle-<id>.dry-run.json`
-   in a dry run) is written **before** any relay, so the on-chain root is always
+   in a dry run) is written atomically — temp file in the same directory, then
+   rename, so a crash cannot leave a truncated manifest — **before** any relay,
+   so the on-chain root is always
    reproducible from a file in git history.
 8. **Relay**. Unless `dry_run`, `relayCycleRoot()` (`src/relay.ts`) builds and
    signs `post_cycle_root(cycle_id, root, total_amount)`, submits it via Soroban
