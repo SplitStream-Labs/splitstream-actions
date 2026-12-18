@@ -104468,6 +104468,29 @@ async function ledgerCloseTime(server, ledgerSeq) {
     return new Date(ledgerCloseTimeSeconds(ledger.ledgerCloseTime) * 1000).toISOString();
 }
 /**
+ * Formats the Soroban simulation CPU and read/write footprint from a prepared
+ * transaction, or returns `null` when the envelope carries no Soroban data.
+ */
+function formatSimulationFootprint(tx) {
+    const envelope = tx.toEnvelope();
+    if (envelope.type !== 'envelopeTypeTx')
+        return null;
+    const ext = envelope.v1.tx.ext;
+    if (ext.type !== 'sorobanData')
+        return null;
+    const { footprint, instructions, diskReadBytes, writeBytes } = ext.sorobanData.resources;
+    return (`cpu=${instructions} instructions, ` +
+        `read_only=${footprint.readOnly.length} key(s), ` +
+        `read_write=${footprint.readWrite.length} key(s), ` +
+        `read_bytes=${diskReadBytes}, write_bytes=${writeBytes}`);
+}
+function assertTransactionSource(tx, expectedSource) {
+    if (tx.source !== expectedSource) {
+        throw new RelayError(`transaction source mismatch: built transaction source is ${tx.source}, ` +
+            `expected oracle account ${expectedSource}; refusing to sign`);
+    }
+}
+/**
  * Builds, signs, submits and confirms `post_cycle_root(cycle_id, root, total_amount)`.
  *
  * The oracle keypair comes from the `ORACLE_SECRET_KEY` secret (loaded by the
@@ -104505,6 +104528,7 @@ async function relayCycleRoot(opts) {
         .addOperation(vault.call('post_cycle_root', scvU64(cycleId), (0,scval/* nativeToScVal */.o5)(root), scvI128(totalAmount)))
         .setTimeout(transaction_builder/* TimeoutInfinite */.KU)
         .build();
+    assertTransactionSource(tx, actualOracle);
     let prepared;
     try {
         prepared = await server.prepareTransaction(tx);
@@ -104512,6 +104536,11 @@ async function relayCycleRoot(opts) {
     catch (err) {
         throw new RelayError(`prepareTransaction for post_cycle_root failed: ${describeRelayError(err)}`, { cause: err });
     }
+    const footprintSummary = formatSimulationFootprint(prepared);
+    if (footprintSummary !== null) {
+        info(`post_cycle_root simulation footprint: ${footprintSummary}`);
+    }
+    assertTransactionSource(prepared, actualOracle);
     prepared.sign(keypair);
     const feeBump = opts.feeBumpKeypair;
     const toSubmit = feeBump === undefined ? prepared : new fee_bump_transaction/* FeeBumpTransaction */.P(prepared.toEnvelope(), networkPassphrase);
@@ -104543,7 +104572,8 @@ async function relayCycleRoot(opts) {
     // A SUCCESS status only proves the call executed. Read the cycle back and
     // compare the stored root/amount before reporting the relay as complete —
     // this is what makes "relayed" mean "the chain agrees with the manifest".
-    const onChain = await verifyPostedCycle({
+    const verify = opts.verifyPostedCycle ?? verifyPostedCycle;
+    const onChain = await verify({
         server,
         vault,
         sourcePubkey: keypair.publicKey(),
