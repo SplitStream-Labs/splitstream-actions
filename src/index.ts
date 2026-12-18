@@ -15,7 +15,7 @@ import { countIssuesByContributor } from './counts.js';
 import { buildManifest, computePayouts, readLastManifestWindow } from './manifest.js';
 import { buildMerkleRoot } from './merkle.js';
 import { queryCycleInfo, relayCycleRoot } from './relay.js';
-import { formatFinding, isBlocking, scanDirectory } from './scanner.js';
+import { formatFinding, isBlocking, renderFindingsSummaryMarkdown, scanDirectory } from './scanner.js';
 
 /**
  * Orchestrator:
@@ -103,6 +103,9 @@ async function main(): Promise<void> {
       else core.warning(line);
     }
     const blocking = findings.filter(isBlocking);
+    if (process.env.GITHUB_STEP_SUMMARY) {
+      await core.summary.addRaw(renderFindingsSummaryMarkdown(findings), true).write();
+    }
     if (blocking.length > 0) {
       throw new ActionError(
         `malware scan failed with ${blocking.length} high/critical finding(s); ` +

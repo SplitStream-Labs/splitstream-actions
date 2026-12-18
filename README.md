@@ -76,6 +76,11 @@ weekly `schedule` plus `workflow_dispatch`, with `CYCLE_POOL_AMOUNT` and
 Pass `dry_run: true` for a first run — it computes the manifest, dust remainder
 and Merkle root while skipping every ledger query and the relay.
 
+For a local token-based dry run that keeps the manifest outside the checkout,
+see [Running a local dry run](docs/local-dry-run.md). The complete
+`.github/splitstream.yml` field reference is in
+[Registry reference](docs/registry-reference.md).
+
 ## The count-based payout rule
 
 The single most important behavioural fact about this action. It is frozen, and
@@ -274,7 +279,10 @@ per-cycle configuration comes from repo variables:
 The workflow commits the generated manifest (`manifests/cycle-<id>.json`) as the
 audit trail and pushes it — the on-chain root must always be reproducible from
 git history. Manual runs can pass `dry_run: true` to self-test without touching
-the chain.
+the chain. Each run also uploads its generated manifest as an artifact for 90
+days. A dry run dispatched from an open PR's exact head commit posts or updates a
+comment with the computed cycle id, Merkle root, and dust remainder. The
+`malware_scan` dispatch input can be disabled only for a reviewed false positive.
 
 ## Action inputs & outputs
 

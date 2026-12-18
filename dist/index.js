@@ -103919,14 +103919,34 @@ async function findMergedPullRequests(octokit, repos, sinceIso) {
         throw new IngestError(`cycle window boundary is not a valid ISO 8601 timestamp: '${sinceIso}'`);
     }
     for (const { owner, name: repo } of repos) {
-        let results;
+        // GitHub's list endpoint cannot filter by merged_at, so narrow the crawl
+        // by ordering: sort by updated_at descending and stop paging once a whole
+        // page was last updated before the window. That is safe because merging
+        // updates a PR, so merged_at <= updated_at — a PR merged inside the
+        // window cannot appear on a page where every updated_at predates it. The
+        // exact merged_at >= since filter below still decides inclusion.
+        const results = [];
         try {
-            results = await octokit.paginate(octokit.rest.pulls.list, {
-                owner,
-                repo,
-                state: 'closed',
-                per_page: 100,
-            });
+            for (let page = 1;; page++) {
+                const { data } = await octokit.rest.pulls.list({
+                    owner,
+                    repo,
+                    state: 'closed',
+                    sort: 'updated',
+                    direction: 'desc',
+                    per_page: 100,
+                    page,
+                });
+                results.push(...data);
+                if (data.length < 100)
+                    break;
+                const pagePredatesWindow = data.every((pr) => {
+                    const updatedMs = Date.parse(pr.updated_at);
+                    return !Number.isNaN(updatedMs) && updatedMs < sinceMs;
+                });
+                if (pagePredatesWindow)
+                    break;
+            }
         }
         catch (err) {
             throw new IngestError(`failed to list closed PRs for ${owner}/${repo}: ${describeError(err)}`, { cause: err });
@@ -103957,6 +103977,8 @@ async function findMergedPullRequests(octokit, repos, sinceIso) {
             });
         }
     }
+    // Deterministic order regardless of API paging order: oldest merge first.
+    prs.sort((a, b) => Date.parse(a.mergedAt) - Date.parse(b.mergedAt) || a.number - b.number);
     return { prs, warnings };
 }
 async function ingestCycle(octokit, repos, sinceIso) {
@@ -104721,14 +104743,49 @@ function snippetOf(line) {
     const trimmed = line.trim();
     return trimmed.length > 160 ? `${trimmed.slice(0, 157)}...` : trimmed;
 }
-/** Scans one text payload and returns every rule match. */
-function scanText(file, content) {
+/**
+ * Scans one text payload and returns every rule match.
+ *
+ * Matching is bounded (see ScanOptions): each line is truncated to
+ * `maxLineLength` before the rules run, and a per-file deadline is checked
+ * between lines. Hitting either bound produces a low-severity finding
+ * (`scan-limit` / `scan-timeout`) so unscanned content is reported, never
+ * silently treated as clean.
+ */
+function scanText(file, content, options = {}) {
+    const maxLineLength = options.maxLineLength ?? 10_000;
+    const maxScanMs = options.maxScanMsPerFile ?? 1_000;
+    const now = options.now ?? Date.now;
+    const deadline = now() + maxScanMs;
     const findings = [];
     const lines = content.split(/\r?\n/);
     for (let i = 0; i < lines.length; i++) {
-        const line = lines[i];
-        if (line.length === 0)
+        const rawLine = lines[i];
+        if (rawLine.length === 0)
             continue;
+        if (now() > deadline) {
+            findings.push({
+                file,
+                line: i + 1,
+                rule: 'scan-timeout',
+                severity: 'low',
+                message: `Per-file scan budget of ${maxScanMs}ms exceeded; remaining lines not scanned`,
+                snippet: snippetOf(rawLine),
+            });
+            break;
+        }
+        let line = rawLine;
+        if (rawLine.length > maxLineLength) {
+            line = rawLine.slice(0, maxLineLength);
+            findings.push({
+                file,
+                line: i + 1,
+                rule: 'scan-limit',
+                severity: 'low',
+                message: `Line exceeds ${maxLineLength} chars; only the first ${maxLineLength} were scanned`,
+                snippet: snippetOf(rawLine),
+            });
+        }
         for (const rule of SCAN_RULES) {
             rule.pattern.lastIndex = 0;
             if (!rule.pattern.test(line))
@@ -104777,7 +104834,7 @@ function scanDirectory(rootDir, options = {}) {
             const content = (0,external_node_fs_namespaceObject.readFileSync)(full, 'utf8');
             if (content.includes('\u0000'))
                 continue; // binary
-            findings.push(...scanText(rel.split('\\').join('/'), content));
+            findings.push(...scanText(rel.split('\\').join('/'), content, options));
         }
     };
     walk(rootDir);
@@ -104788,6 +104845,32 @@ function isBlocking(finding) {
 }
 function formatFinding(finding) {
     return `${finding.file}:${finding.line} [${finding.severity}] ${finding.rule}: ${finding.message}`;
+}
+/** Escapes a value for safe inclusion in a markdown table cell. */
+function escapeTableCell(value) {
+    return value.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+}
+/**
+ * Renders findings as a short markdown table for the Action job summary
+ * (`core.summary`), so reviewers see them on the run page. Rows are capped;
+ * any overflow is reported as a count, never silently dropped.
+ */
+function renderFindingsSummaryMarkdown(findings, maxRows = 50) {
+    const lines = ['## Malware scan findings', ''];
+    if (findings.length === 0) {
+        lines.push('No findings.');
+        return lines.join('\n');
+    }
+    const blocking = findings.filter(isBlocking).length;
+    lines.push(`${findings.length} finding(s), ${blocking} blocking (high/critical).`, '', '| File | Line | Severity | Rule | Message |', '| --- | ---: | --- | --- | --- |');
+    for (const finding of findings.slice(0, maxRows)) {
+        lines.push(`| ${escapeTableCell(finding.file)} | ${finding.line} | ${finding.severity} | ` +
+            `${escapeTableCell(finding.rule)} | ${escapeTableCell(finding.message)} |`);
+    }
+    if (findings.length > maxRows) {
+        lines.push('', `…and ${findings.length - maxRows} more finding(s) not shown.`);
+    }
+    return lines.join('\n');
 }
 
 ;// CONCATENATED MODULE: ./src/index.ts
@@ -104885,6 +104968,9 @@ async function main() {
                 core_warning(line);
         }
         const blocking = findings.filter(isBlocking);
+        if ((external_node_process_default()).env.GITHUB_STEP_SUMMARY) {
+            await summary.addRaw(renderFindingsSummaryMarkdown(findings), true).write();
+        }
         if (blocking.length > 0) {
             throw new ActionError(`malware scan failed with ${blocking.length} high/critical finding(s); ` +
                 `fix them or set malware_scan=false to bypass`);
