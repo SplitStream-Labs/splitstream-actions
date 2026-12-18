@@ -1,7 +1,5 @@
 import * as core from '@actions/core';
 import { getOctokit } from '@actions/github';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import process from 'node:process';
 import { Contract, Keypair, rpc } from '@stellar/stellar-sdk';
 import {
@@ -12,7 +10,12 @@ import {
 } from './registry.js';
 import { ingestCycle } from './ingest.js';
 import { countIssuesByContributor } from './counts.js';
-import { buildManifest, computePayouts, readLastManifestWindow } from './manifest.js';
+import {
+  buildManifest,
+  computePayouts,
+  readLastManifestWindow,
+  writeManifestFile,
+} from './manifest.js';
 import { buildMerkleRoot } from './merkle.js';
 import { queryCycleInfo, relayCycleRoot } from './relay.js';
 import { formatFinding, isBlocking, scanDirectory } from './scanner.js';
@@ -29,7 +32,8 @@ import { formatFinding, isBlocking, scanDirectory } from './scanner.js';
  *      closing keyword qualifies.
  *   4. Compute payouts (floor formula over issue counts), dust remainder,
  *      Merkle root.
- *   5. Write the manifest to manifests/cycle-<id>.json as the audit trail.
+ *   5. Write the manifest to manifests/cycle-<id>.json as the audit trail —
+ *      refusing to rewrite an existing manifest with different content.
  *   6. Unless dry-run: relay post_cycle_root via Soroban RPC and confirm it
  *      landed; print the tx to the job summary.
  */
@@ -227,10 +231,12 @@ async function main(): Promise<void> {
     merkleRoot: merkleRootHex,
   });
 
-  const manifestPath = join(manifestDir, dryRun ? `cycle-${cycleId}.dry-run.json` : `cycle-${cycleId}.json`);
-  mkdirSync(manifestDir, { recursive: true });
-  writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
-  core.info(`wrote distribution manifest to ${manifestPath}`);
+  const { path: manifestPath, wrote } = writeManifestFile({ manifestDir, manifest, dryRun });
+  core.info(
+    wrote
+      ? `wrote distribution manifest to ${manifestPath}`
+      : `manifest ${manifestPath} already matches the computed distribution; audit trail left untouched`,
+  );
   core.info(
     `pool=${manifest.poolAmount} stroops, totalIssuesClosed=${manifest.totalIssuesClosed}, ` +
       `dustRemainder=${manifest.dustRemainder} stroops (left in vault), merkleRoot=${merkleRootHex}`,

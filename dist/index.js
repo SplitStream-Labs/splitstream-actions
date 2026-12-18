@@ -94529,10 +94529,6 @@ function getOctokit(token, options, ...additionalPlugins) {
     return new GitHubWithPlugins(getOctokitOptions(token, options));
 }
 //# sourceMappingURL=github.js.map
-;// CONCATENATED MODULE: external "node:fs"
-const external_node_fs_namespaceObject = __WEBPACK_EXTERNAL_createRequire(import.meta.url)("node:fs");
-;// CONCATENATED MODULE: external "node:path"
-const external_node_path_namespaceObject = __WEBPACK_EXTERNAL_createRequire(import.meta.url)("node:path");
 ;// CONCATENATED MODULE: external "node:process"
 const external_node_process_namespaceObject = __WEBPACK_EXTERNAL_createRequire(import.meta.url)("node:process");
 var external_node_process_default = /*#__PURE__*/__nccwpck_require__.n(external_node_process_namespaceObject);
@@ -94542,6 +94538,8 @@ var rpc_server = __nccwpck_require__(9812);
 var contract = __nccwpck_require__(453);
 // EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/keypair.js + 2 modules
 var base_keypair = __nccwpck_require__(8477);
+;// CONCATENATED MODULE: external "node:fs"
+const external_node_fs_namespaceObject = __WEBPACK_EXTERNAL_createRequire(import.meta.url)("node:fs");
 // EXTERNAL MODULE: ./node_modules/yaml/dist/index.js
 var dist = __nccwpck_require__(8815);
 ;// CONCATENATED MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/network.js
@@ -104008,7 +104006,12 @@ function countIssuesByContributor(contributions, registry) {
     return { countsByGithub, unregistered };
 }
 
+;// CONCATENATED MODULE: external "node:path"
+const external_node_path_namespaceObject = __WEBPACK_EXTERNAL_createRequire(import.meta.url)("node:path");
+// EXTERNAL MODULE: external "node:util"
+var external_node_util_ = __nccwpck_require__(7975);
 ;// CONCATENATED MODULE: ./src/manifest.ts
+
 
 
 
@@ -104057,6 +104060,7 @@ function computePayouts(issuesByGithub, registry, poolAmount) {
     }
     // Deterministic review order: most issues closed first, then handle.
     entries.sort((a, b) => b.issuesClosed - a.issuesClosed || a.github.localeCompare(b.github));
+    assertUniquePayoutAddresses(entries);
     const totalDistributed = entries.reduce((sum, entry) => sum + BigInt(entry.amount), 0n);
     const dustRemainder = poolAmount - totalDistributed;
     return {
@@ -104065,6 +104069,47 @@ function computePayouts(issuesByGithub, registry, poolAmount) {
         totalDistributed: totalDistributed.toString(),
         dustRemainder: dustRemainder.toString(),
     };
+}
+/**
+ * Rejects payout entries that share a Stellar address. Two entries for one
+ * address would put two leaves for the same payee in the tree, making that
+ * payee's claim ambiguous; the registry's duplicate-handle check cannot catch
+ * it because two GitHub handles can (mistakenly) point at one wallet.
+ *
+ * Addresses are compared case-insensitively: strkeys are uppercase base32, so a
+ * case-only difference is the same account.
+ */
+function assertUniquePayoutAddresses(entries) {
+    const ownerByAddress = new Map();
+    for (const entry of entries) {
+        const key = entry.stellar.toUpperCase();
+        const owner = ownerByAddress.get(key);
+        if (owner !== undefined) {
+            throw new ManifestError(`duplicate stellar address in payout entries: '${entry.stellar}' is assigned to both ` +
+                `'${owner}' and '${entry.github}'; each contributor must have a distinct payout address`);
+        }
+        ownerByAddress.set(key, entry.github);
+    }
+}
+/** Reads and parses one manifest file, failing loudly with its path on any problem. */
+function readManifestJson(path) {
+    let raw;
+    try {
+        raw = (0,external_node_fs_namespaceObject.readFileSync)(path, 'utf8');
+    }
+    catch (err) {
+        throw new ManifestError(`cannot read committed manifest '${path}': ${describeError(err)}`, {
+            cause: err,
+        });
+    }
+    try {
+        return JSON.parse(raw);
+    }
+    catch (err) {
+        throw new ManifestError(`committed manifest '${path}' is not valid JSON: ${describeError(err)}`, {
+            cause: err,
+        });
+    }
 }
 /**
  * Finds the last posted cycle from this repo's committed audit trail
@@ -104098,24 +104143,7 @@ function readLastManifestWindow(manifestDir) {
         return null;
     const lastCycleId = Math.max(...ids);
     const path = (0,external_node_path_namespaceObject.join)(manifestDir, `cycle-${lastCycleId}.json`);
-    let raw;
-    try {
-        raw = (0,external_node_fs_namespaceObject.readFileSync)(path, 'utf8');
-    }
-    catch (err) {
-        throw new ManifestError(`cannot read committed manifest '${path}': ${describeError(err)}`, {
-            cause: err,
-        });
-    }
-    let parsed;
-    try {
-        parsed = JSON.parse(raw);
-    }
-    catch (err) {
-        throw new ManifestError(`committed manifest '${path}' is not valid JSON: ${describeError(err)}`, {
-            cause: err,
-        });
-    }
+    const parsed = readManifestJson(path);
     const cycleId = parsed.cycleId;
     if (cycleId !== lastCycleId) {
         throw new ManifestError(`committed manifest '${path}' has cycleId=${cycleId}; filename and content disagree`);
@@ -104136,6 +104164,47 @@ function buildManifest(opts) {
         dustRemainder: opts.dustRemainder,
         merkleRoot: opts.merkleRoot,
     };
+}
+/** `cycle-<id>.json` for a committed manifest, `cycle-<id>.dry-run.json` for a dry run. */
+function manifestFileName(cycleId, dryRun = false) {
+    return dryRun ? `cycle-${cycleId}.dry-run.json` : `cycle-${cycleId}.json`;
+}
+function serializeManifest(manifest) {
+    return `${JSON.stringify(manifest, null, 2)}\n`;
+}
+/**
+ * Writes the cycle manifest, refusing to rewrite an existing committed
+ * `cycle-<id>.json` with different content.
+ *
+ * The committed manifest is the audit trail — it defines the next cycle's
+ * window, and the on-chain root is expected to be reproducible from it — so a
+ * second run for the same cycle may only reproduce it exactly. Identical content
+ * (deep-equal JSON) is a no-op success, which keeps workflow re-runs idempotent;
+ * any difference, a corrupt file, or a `cycleId` that disagrees with the
+ * filename throws {@link ManifestError} and leaves the file byte-for-byte
+ * intact. Dry-run artifacts are not the audit trail, so they are overwritten
+ * freely.
+ */
+function writeManifestFile(opts) {
+    const dryRun = opts.dryRun ?? false;
+    const path = (0,external_node_path_namespaceObject.join)(opts.manifestDir, manifestFileName(opts.manifest.cycleId, dryRun));
+    (0,external_node_fs_namespaceObject.mkdirSync)(opts.manifestDir, { recursive: true });
+    if (!dryRun && (0,external_node_fs_namespaceObject.existsSync)(path)) {
+        const existing = readManifestJson(path);
+        const existingCycleId = existing.cycleId;
+        if (existingCycleId !== opts.manifest.cycleId) {
+            throw new ManifestError(`existing manifest '${path}' has cycleId=${existingCycleId}; refusing to overwrite it with ` +
+                `cycle ${opts.manifest.cycleId}`);
+        }
+        if (!(0,external_node_util_.isDeepStrictEqual)(existing, opts.manifest)) {
+            throw new ManifestError(`refusing to overwrite existing manifest '${path}' with different content: the committed ` +
+                `manifest is cycle ${opts.manifest.cycleId}'s audit trail and the next cycle's window ` +
+                `boundary. Re-run with inputs that reproduce it exactly, or use a new cycle id.`);
+        }
+        return { path, wrote: false };
+    }
+    (0,external_node_fs_namespaceObject.writeFileSync)(path, serializeManifest(opts.manifest));
+    return { path, wrote: true };
 }
 
 // EXTERNAL MODULE: external "node:crypto"
@@ -104212,9 +104281,12 @@ function leafPayload(stellarPubkey, amount) {
 function leafHash(stellarPubkey, amount) {
     return (0,external_node_crypto_.createHash)('sha256').update(leafPayload(stellarPubkey, amount)).digest();
 }
+function hashOrderedPair(left, right) {
+    return (0,external_node_crypto_.createHash)('sha256').update(Buffer.concat([left, right])).digest();
+}
 function hashSortedPair(a, b) {
     const [lo, hi] = Buffer.compare(a, b) <= 0 ? [a, b] : [b, a];
-    return (0,external_node_crypto_.createHash)('sha256').update(Buffer.concat([lo, hi])).digest();
+    return hashOrderedPair(lo, hi);
 }
 /**
  * Builds the sorted-pair Merkle tree over the payout leaves.
@@ -104222,17 +104294,28 @@ function hashSortedPair(a, b) {
  * Leaf order is deterministic: ascending stellar pubkey bytes. The manifest
  * entries may be in any order; the tree pins the order itself, so the root is
  * reproducible from the manifest alone.
+ *
+ * Duplicate payout addresses are rejected: two leaves for one address would
+ * make the address's leaf ambiguous (a claim could pick either amount), and the
+ * contract credits a pull-payment balance per proof, not per address.
  */
 function buildMerkleRoot(entries) {
     if (entries.length === 0) {
         throw new MerkleError('cannot build a Merkle tree from zero leaves');
     }
-    const sorted = [...entries].sort((a, b) => {
-        const aKey = Buffer.from(strkey/* StrKey */.L8.decodeEd25519PublicKey(a.stellar));
-        const bKey = Buffer.from(strkey/* StrKey */.L8.decodeEd25519PublicKey(b.stellar));
-        return Buffer.compare(aKey, bKey);
-    });
-    let level = sorted.map((entry) => leafHash(entry.stellar, entry.amount));
+    const sorted = entries
+        .map((entry) => ({
+        entry,
+        key: Buffer.from(strkey/* StrKey */.L8.decodeEd25519PublicKey(entry.stellar)),
+    }))
+        .sort((a, b) => Buffer.compare(a.key, b.key));
+    for (let i = 1; i < sorted.length; i += 1) {
+        if (sorted[i].key.equals(sorted[i - 1].key)) {
+            throw new MerkleError(`duplicate stellar address in payout leaves: '${sorted[i].entry.stellar}'; ` +
+                `each contributor must have a unique payout address`);
+        }
+    }
+    let level = sorted.map(({ entry }) => leafHash(entry.stellar, entry.amount));
     const levels = [level];
     while (level.length > 1) {
         const next = [];
@@ -104245,6 +104328,80 @@ function buildMerkleRoot(entries) {
         levels.push(level);
     }
     return { root: level[0], leaves: levels[0], levels };
+}
+/**
+ * Sibling path for the leaf at `index`, matching the proof format the contract
+ * verifies (`credit_claim(contributor, cycle_id, amount, proof)` takes a plain
+ * `Vec<BytesN<32>>` of siblings).
+ *
+ * `directions` records where each sibling sits relative to the running hash
+ * (`'left'` => sha256(sibling || hash)). The contract's verifier does not need
+ * them — it concatenates every pair in ascending byte order, and the sorted-pair
+ * construction makes both folds identical — but consumers that verify without
+ * sorting can fold in the recorded order.
+ *
+ * A promoted odd node has no sibling at its level, so that level contributes
+ * neither a sibling nor a direction.
+ */
+function merkleProofForIndex(tree, index) {
+    if (!Number.isInteger(index) || index < 0 || index >= tree.leaves.length) {
+        throw new MerkleError(`leaf index out of range: ${index} (tree has ${tree.leaves.length} leaf/leaves)`);
+    }
+    const siblings = [];
+    const directions = [];
+    let position = index;
+    for (let depth = 0; depth < tree.levels.length - 1; depth += 1) {
+        const level = tree.levels[depth];
+        const sibling = level[position % 2 === 0 ? position + 1 : position - 1];
+        if (sibling !== undefined) {
+            const current = level[position];
+            siblings.push(sibling);
+            directions.push(Buffer.compare(sibling, current) <= 0 ? 'left' : 'right');
+        }
+        position = Math.floor(position / 2);
+    }
+    return { leaf: tree.leaves[index], leafIndex: index, siblings, directions, root: tree.root };
+}
+/**
+ * Builds the tree over `entries` and returns the proof for one contributor's
+ * leaf. The amount is optional when the address appears exactly once (it must);
+ * supply it to assert the exact `(address, amount)` pair being proven.
+ *
+ * Throws {@link MerkleError} when the address is absent from the entries, when
+ * the supplied amount does not match, or when the tree itself is invalid
+ * (duplicate addresses, zero entries).
+ */
+function buildMerkleProof(entries, stellar, amount) {
+    const tree = buildMerkleRoot(entries);
+    const target = amount === undefined
+        ? entries.find((entry) => entry.stellar === stellar)
+        : { stellar, amount };
+    if (target === undefined) {
+        throw new MerkleError(`leaf not found in the tree: '${stellar}' has no payout entry`);
+    }
+    const leaf = leafHash(target.stellar, target.amount);
+    const index = tree.leaves.findIndex((node) => node.equals(leaf));
+    if (index === -1) {
+        throw new MerkleError(`leaf not found in the tree: no payout entry for '${stellar}' with amount ${target.amount}`);
+    }
+    return merkleProofForIndex(tree, index);
+}
+/**
+ * Folds `proof` bottom-up using its recorded directions and compares the result
+ * with `root` (default: the proof's own root). Direction-sensitive on purpose —
+ * it is the check that the sibling path and its directions are consistent.
+ */
+function verifyMerkleProof(proof, root = proof.root) {
+    if (proof.siblings.length !== proof.directions.length)
+        return false;
+    let hash = proof.leaf;
+    for (const [i, sibling] of proof.siblings.entries()) {
+        hash =
+            proof.directions[i] === 'left'
+                ? hashOrderedPair(sibling, hash)
+                : hashOrderedPair(hash, sibling);
+    }
+    return hash.equals(root);
 }
 
 // EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/numbers/index.js
@@ -104743,8 +104900,6 @@ function formatFinding(finding) {
 
 
 
-
-
 /**
  * Orchestrator:
  *   1. Validate inputs + contributor registry (fail loudly on any malformed entry).
@@ -104757,7 +104912,8 @@ function formatFinding(finding) {
  *      closing keyword qualifies.
  *   4. Compute payouts (floor formula over issue counts), dust remainder,
  *      Merkle root.
- *   5. Write the manifest to manifests/cycle-<id>.json as the audit trail.
+ *   5. Write the manifest to manifests/cycle-<id>.json as the audit trail —
+ *      refusing to rewrite an existing manifest with different content.
  *   6. Unless dry-run: relay post_cycle_root via Soroban RPC and confirm it
  *      landed; print the tx to the job summary.
  */
@@ -104922,10 +105078,10 @@ async function main() {
         dustRemainder: payouts.dustRemainder,
         merkleRoot: merkleRootHex,
     });
-    const manifestPath = (0,external_node_path_namespaceObject.join)(manifestDir, dryRun ? `cycle-${cycleId}.dry-run.json` : `cycle-${cycleId}.json`);
-    (0,external_node_fs_namespaceObject.mkdirSync)(manifestDir, { recursive: true });
-    (0,external_node_fs_namespaceObject.writeFileSync)(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
-    info(`wrote distribution manifest to ${manifestPath}`);
+    const { path: manifestPath, wrote } = writeManifestFile({ manifestDir, manifest, dryRun });
+    info(wrote
+        ? `wrote distribution manifest to ${manifestPath}`
+        : `manifest ${manifestPath} already matches the computed distribution; audit trail left untouched`);
     info(`pool=${manifest.poolAmount} stroops, totalIssuesClosed=${manifest.totalIssuesClosed}, ` +
         `dustRemainder=${manifest.dustRemainder} stroops (left in vault), merkleRoot=${merkleRootHex}`);
     setOutput('cycle_id', String(cycleId));
