@@ -115,6 +115,11 @@ Two consequences:
 - **Dry-run artifacts never count.** Dry runs write
   `cycle-<id>.dry-run.json`, which the regex above does not match, so a dry run
   can never advance the window.
+- **Overlapping windows are rejected.** An explicit `since` earlier than the
+  newest committed manifest's `generatedAt` fails the run, since it could
+  double-count the previous cycle's merged PRs. Manifests themselves are
+  written atomically (temp file + rename), so a crash mid-write cannot leave
+  a truncated `cycle-<id>.json` in the trail.
 - **A corrupt audit trail fails the run rather than guessing.** The scan throws
   on an unreadable directory, malformed JSON, a missing or unparseable
   `generatedAt`, or a filename whose `<id>` disagrees with the file's `cycleId`.

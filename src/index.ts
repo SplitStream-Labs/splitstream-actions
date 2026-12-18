@@ -1,6 +1,5 @@
 import * as core from '@actions/core';
 import { getOctokit } from '@actions/github';
-import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import process from 'node:process';
 import { Contract, Keypair, rpc } from '@stellar/stellar-sdk';
@@ -12,7 +11,14 @@ import {
 } from './registry.js';
 import { ingestCycle } from './ingest.js';
 import { countIssuesByContributor } from './counts.js';
-import { buildManifest, computePayouts, readLastManifestWindow } from './manifest.js';
+import {
+  assertNonOverlappingCycleWindow,
+  buildManifest,
+  buildManifestSummaryMarkdown,
+  computePayouts,
+  readLastManifestWindow,
+  writeManifestAtomically,
+} from './manifest.js';
 import { buildMerkleRoot } from './merkle.js';
 import { queryCycleInfo, relayCycleRoot } from './relay.js';
 import { formatFinding, isBlocking, scanDirectory } from './scanner.js';
@@ -125,6 +131,9 @@ async function main(): Promise<void> {
     if (cycleIdInput === '') throw new ActionError('`cycle_id` input is required in dry-run mode');
     sinceIso = parseSince(sinceInput);
     cycleId = parseCycleId(cycleIdInput);
+    // Even a dry run must not start before the last committed boundary:
+    // that window overlaps the previous cycle and could double-count PRs.
+    assertNonOverlappingCycleWindow(sinceIso, readLastManifestWindow(manifestDir));
     core.info(`dry-run: cycle #${cycleId}, window since ${sinceIso} (no on-chain queries)`);
   } else {
     const rpcUrl = rpcUrlInput || defaultRpcUrl(registry.network);
@@ -133,6 +142,12 @@ async function main(): Promise<void> {
     const keypair = Keypair.fromSecret(oracleSecret!);
 
     const manifestWindow = readLastManifestWindow(manifestDir);
+    if (sinceInput !== '') {
+      // The audit trail defines the boundary, but an explicitly supplied
+      // `since` that precedes it signals an overlapping window — fail loudly
+      // instead of silently ignoring it.
+      assertNonOverlappingCycleWindow(parseSince(sinceInput), manifestWindow);
+    }
     if (manifestWindow !== null) {
       // The committed audit trail is the source of truth: the contract has no
       // "latest cycle" call, so chain state cannot define the window.
@@ -228,13 +243,13 @@ async function main(): Promise<void> {
   });
 
   const manifestPath = join(manifestDir, dryRun ? `cycle-${cycleId}.dry-run.json` : `cycle-${cycleId}.json`);
-  mkdirSync(manifestDir, { recursive: true });
-  writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+  writeManifestAtomically(manifestPath, manifest);
   core.info(`wrote distribution manifest to ${manifestPath}`);
   core.info(
     `pool=${manifest.poolAmount} stroops, totalIssuesClosed=${manifest.totalIssuesClosed}, ` +
       `dustRemainder=${manifest.dustRemainder} stroops (left in vault), merkleRoot=${merkleRootHex}`,
   );
+  core.info(buildManifestSummaryMarkdown(manifest, { manifestPath, dryRun }));
 
   core.setOutput('cycle_id', String(cycleId));
   core.setOutput('manifest_path', manifestPath);
@@ -272,7 +287,7 @@ async function main(): Promise<void> {
       ['cycle', 'tx hash', 'status', 'ledger'],
       [String(cycleId), relayResult.hash, relayResult.status, String(relayResult.ledger)],
     ])
-    .addRaw(`Merkle root: \`${merkleRootHex}\` — manifest: \`${manifestPath}\``)
+    .addRaw(buildManifestSummaryMarkdown(manifest, { manifestPath, dryRun }))
     .write();
 }
 
