@@ -164,7 +164,7 @@ cycle, and payouts only to contributors who can prove their
 
 | Function | Auth | What it does |
 |---|---|---|
-| `initialize(admin, oracle, token)` | admin | One-time wiring of the dispute authority, the CI relay key and the token. |
+| `initialize(admin, oracle, token)` | admin | One-time wiring of the dispute authority, the CI relay key and a SEP-41 token contract; initialization rejects addresses that do not expose the token interface. |
 | `deposit(from, amount)` | `from` | Pulls pooled funds into the vault. |
 | `post_cycle_root(cycle_id, root, total_amount)` | oracle | The exact call `src/relay.ts` submits. Rejects re-posts and non-increasing cycle ids. |
 | `challenge_and_replace_root(cycle_id, new_root, new_total)` | admin | One correction during the 24h dispute window, before any claim. |
