@@ -40,6 +40,12 @@ jobs:
   close-cycle:
     runs-on: ubuntu-latest
     steps:
+      - name: Reject forked repositories
+        if: github.event.repository.fork == true
+        run: |
+          echo "::error::This workflow handles relay secrets and cannot run in a fork. Run it from the canonical repository."
+          exit 1
+
       # Fail fast with an actionable message. Without this, an unset
       # CYCLE_POOL_AMOUNT surfaces as the opaque platform error "Input required
       # and not supplied: cycle_pool_amount". Only the schedule path needs the
