@@ -121,6 +121,6 @@ Two consequences:
   A missing directory (`ENOENT`) is not an error — it means cycle 0.
 
 Deleting or rewriting a committed manifest silently rewinds or jumps the next
-cycle's window. Don't.
+cycle's window. Don't. Follow the [manifest audit trail and rollback policy](./manifest-audit-and-rollback.md).
 
 [splitstream-sdk-cli]: https://splitstream.gitbook.io/splitstream-sdk-cli/

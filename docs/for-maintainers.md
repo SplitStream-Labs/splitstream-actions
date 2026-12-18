@@ -1,5 +1,7 @@
 # For maintainers
 
+See the [cycle-close workflow input reference](./cycle-close-workflow.md) for every workflow input, repository variable, secret, and default. For relay simulation, timeout, and readback problems, use the [relay failure playbook](./relay-failure-playbook.md).
+
 ## Before the first cycle
 
 Three things must exist in the repo that runs the cycle, and **only** that repo

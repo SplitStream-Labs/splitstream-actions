@@ -8,8 +8,8 @@
 #![cfg(test)]
 
 use soroban_sdk::{
-    testutils::{Address as _, Ledger as _},
-    token, Address, BytesN, Env, String, Vec,
+    testutils::{Address as _, Events as _, Ledger as _},
+    token, Address, BytesN, Env, IntoVal, String, Symbol, Vec,
 };
 
 use crate::errors::SplitStreamError;
@@ -391,6 +391,23 @@ fn claim_with_a_valid_proof_credits_a_pull_payment_balance() {
     let proof = proof_for(&t.env, &leaves, 1);
     client.credit_claim(&contributor, &1, &GOLDEN3[1].1, &proof);
 
+    assert_eq!(
+        t.env.events().all(),
+        soroban_sdk::vec![
+            &t.env,
+            (
+                t.contract_id.clone(),
+                (
+                    Symbol::new(&t.env, "claim_credited"),
+                    contributor.clone(),
+                    1u64,
+                    GOLDEN3[1].1,
+                )
+                    .into_val(&t.env),
+                ().into_val(&t.env),
+            ),
+        ],
+    );
     assert_eq!(client.get_balance(&contributor), GOLDEN3[1].1);
     assert_eq!(client.get_total_credited(), GOLDEN3[1].1);
     assert!(client.has_claimed(&1, &contributor));
