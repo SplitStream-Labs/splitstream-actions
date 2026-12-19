@@ -3,13 +3,8 @@ import { getOctokit } from '@actions/github';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import process from 'node:process';
-import { Contract, Keypair, rpc } from '@stellar/stellar-sdk';
-import {
-  defaultRpcUrl,
-  describeError,
-  loadRegistry,
-  networkPassphrase,
-} from './registry.js';
+import { Keypair } from '@stellar/stellar-sdk';
+import { describeError, loadRegistry, networkPassphrase } from './registry.js';
 import { ingestCycle } from './ingest.js';
 import { countIssuesByContributor } from './counts.js';
 import { buildManifest, computePayouts, readLastManifestWindow } from './manifest.js';
@@ -123,10 +118,18 @@ async function main(): Promise<void> {
     `registry OK: ${registry.contributors.length} contributor(s), ${registry.repos.length} repo(s), network=${registry.network}`,
   );
 
+  // --- relay context (never constructed during dry-run) ---
+  const relayContext = createRelayContextForRun({
+    dryRun,
+    rpcUrlInput,
+    network: registry.network,
+    vaultContract: registry.vaultContract,
+    oracleSecret,
+  });
+
   // --- cycle boundary ---
   let cycleId: number;
   let sinceIso: string;
-  let relayContext: { server: rpc.Server; vault: Contract; keypair: Keypair } | undefined;
 
   if (dryRun) {
     if (sinceInput === '') throw new ActionError('`since` input is required in dry-run mode');
@@ -135,10 +138,7 @@ async function main(): Promise<void> {
     cycleId = parseCycleId(cycleIdInput);
     core.info(`dry-run: cycle #${cycleId}, window since ${sinceIso} (no on-chain queries)`);
   } else {
-    const rpcUrl = rpcUrlInput || defaultRpcUrl(registry.network);
-    const server = new rpc.Server(rpcUrl);
-    const vault = new Contract(registry.vaultContract);
-    const keypair = Keypair.fromSecret(oracleSecret!);
+    const { server, vault, keypair, rpcUrl } = relayContext!;
 
     const manifestWindow = readLastManifestWindow(manifestDir);
     if (manifestWindow !== null) {
@@ -196,7 +196,6 @@ async function main(): Promise<void> {
       sinceIso = parseSince(sinceInput);
       cycleId = parseCycleId(cycleIdInput);
     }
-    relayContext = { server, vault, keypair };
   }
 
   // --- ingestion + issue counts ---

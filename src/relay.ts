@@ -11,6 +11,8 @@ import {
   TransactionBuilder,
   xdr,
 } from '@stellar/stellar-sdk';
+import { defaultRpcUrl } from './registry.js';
+import type { SplitstreamNetwork } from '../schemas/splitstream.schema.js';
 import { scvI128 } from './merkle.js';
 
 /**
@@ -43,6 +45,62 @@ export class RelayError extends Error {
     super(message, options);
     this.name = 'RelayError';
   }
+}
+
+export interface RelayContext {
+  server: rpc.Server;
+  vault: Contract;
+  keypair: Keypair;
+  rpcUrl: string;
+}
+
+/**
+ * Resolves the Soroban RPC endpoint. An explicit `rpc_url` input always wins
+ * over the per-network registry default.
+ */
+export function resolveRpcUrl(rpcUrlInput: string, network: SplitstreamNetwork): string {
+  return rpcUrlInput !== '' ? rpcUrlInput : defaultRpcUrl(network);
+}
+
+/**
+ * Builds the relay context (RPC server, vault contract, oracle keypair) for a
+ * non-dry-run cycle. Not called when `dryRun` is true.
+ */
+export function createRelayContext(opts: {
+  rpcUrlInput: string;
+  network: SplitstreamNetwork;
+  vaultContract: string;
+  oracleSecret: string;
+}): RelayContext {
+  const rpcUrl = resolveRpcUrl(opts.rpcUrlInput, opts.network);
+  const server = new rpc.Server(rpcUrl);
+  const vault = new Contract(opts.vaultContract);
+  const keypair = Keypair.fromSecret(opts.oracleSecret);
+  return { server, vault, keypair, rpcUrl };
+}
+
+/**
+ * Returns the relay context only when relaying is enabled. A dry run returns
+ * `undefined` before touching the Soroban server constructor or the oracle
+ * keypair, so it stays side-effect free and makes no network calls.
+ */
+export function createRelayContextForRun(opts: {
+  dryRun: boolean;
+  rpcUrlInput: string;
+  network: SplitstreamNetwork;
+  vaultContract: string;
+  oracleSecret: string | undefined;
+}): RelayContext | undefined {
+  if (opts.dryRun) return undefined;
+  if (opts.oracleSecret === undefined || opts.oracleSecret === '') {
+    throw new RelayError('ORACLE_SECRET_KEY is required when dry_run is false');
+  }
+  return createRelayContext({
+    rpcUrlInput: opts.rpcUrlInput,
+    network: opts.network,
+    vaultContract: opts.vaultContract,
+    oracleSecret: opts.oracleSecret,
+  });
 }
 
 export interface CycleInfo {

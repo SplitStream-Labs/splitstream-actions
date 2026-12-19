@@ -94536,10 +94536,6 @@ const external_node_path_namespaceObject = __WEBPACK_EXTERNAL_createRequire(impo
 ;// CONCATENATED MODULE: external "node:process"
 const external_node_process_namespaceObject = __WEBPACK_EXTERNAL_createRequire(import.meta.url)("node:process");
 var external_node_process_default = /*#__PURE__*/__nccwpck_require__.n(external_node_process_namespaceObject);
-// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/rpc/server.js + 6 modules
-var rpc_server = __nccwpck_require__(9812);
-// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/contract.js
-var contract = __nccwpck_require__(453);
 // EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/keypair.js + 2 modules
 var base_keypair = __nccwpck_require__(8477);
 // EXTERNAL MODULE: ./node_modules/yaml/dist/index.js
@@ -104595,6 +104591,10 @@ function buildManifest(opts) {
     };
 }
 
+// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/rpc/server.js + 6 modules
+var rpc_server = __nccwpck_require__(9812);
+// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/contract.js
+var contract = __nccwpck_require__(453);
 // EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/numbers/index.js
 var numbers = __nccwpck_require__(8370);
 // EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/transaction_builder.js + 2 modules
@@ -104606,6 +104606,7 @@ var fee_bump_transaction = __nccwpck_require__(7221);
 // EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/rpc/api.js
 var api = __nccwpck_require__(2361);
 ;// CONCATENATED MODULE: ./src/relay.ts
+
 
 
 
@@ -104638,6 +104639,42 @@ class RelayError extends Error {
         super(message, options);
         this.name = 'RelayError';
     }
+}
+/**
+ * Resolves the Soroban RPC endpoint. An explicit `rpc_url` input always wins
+ * over the per-network registry default.
+ */
+function resolveRpcUrl(rpcUrlInput, network) {
+    return rpcUrlInput !== '' ? rpcUrlInput : defaultRpcUrl(network);
+}
+/**
+ * Builds the relay context (RPC server, vault contract, oracle keypair) for a
+ * non-dry-run cycle. Not called when `dryRun` is true.
+ */
+function createRelayContext(opts) {
+    const rpcUrl = resolveRpcUrl(opts.rpcUrlInput, opts.network);
+    const server = new rpc_server/* RpcServer */.vO(rpcUrl);
+    const vault = new contract/* Contract */.N(opts.vaultContract);
+    const keypair = base_keypair/* Keypair */.A.fromSecret(opts.oracleSecret);
+    return { server, vault, keypair, rpcUrl };
+}
+/**
+ * Returns the relay context only when relaying is enabled. A dry run returns
+ * `undefined` before touching the Soroban server constructor or the oracle
+ * keypair, so it stays side-effect free and makes no network calls.
+ */
+function createRelayContextForRun(opts) {
+    if (opts.dryRun)
+        return undefined;
+    if (opts.oracleSecret === undefined || opts.oracleSecret === '') {
+        throw new RelayError('ORACLE_SECRET_KEY is required when dry_run is false');
+    }
+    return createRelayContext({
+        rpcUrlInput: opts.rpcUrlInput,
+        network: opts.network,
+        vaultContract: opts.vaultContract,
+        oracleSecret: opts.oracleSecret,
+    });
 }
 function scvU64(value) {
     let asBigInt;
@@ -105250,10 +105287,17 @@ async function main() {
     // --- registry (fail loudly on malformed entries; never skip) ---
     const registry = loadRegistry(configPath);
     info(`registry OK: ${registry.contributors.length} contributor(s), ${registry.repos.length} repo(s), network=${registry.network}`);
+    // --- relay context (never constructed during dry-run) ---
+    const relayContext = createRelayContextForRun({
+        dryRun,
+        rpcUrlInput,
+        network: registry.network,
+        vaultContract: registry.vaultContract,
+        oracleSecret,
+    });
     // --- cycle boundary ---
     let cycleId;
     let sinceIso;
-    let relayContext;
     if (dryRun) {
         if (sinceInput === '')
             throw new ActionError('`since` input is required in dry-run mode');
@@ -105264,10 +105308,7 @@ async function main() {
         info(`dry-run: cycle #${cycleId}, window since ${sinceIso} (no on-chain queries)`);
     }
     else {
-        const rpcUrl = rpcUrlInput || defaultRpcUrl(registry.network);
-        const server = new rpc_server/* RpcServer */.vO(rpcUrl);
-        const vault = new contract/* Contract */.N(registry.vaultContract);
-        const keypair = base_keypair/* Keypair */.A.fromSecret(oracleSecret);
+        const { server, vault, keypair, rpcUrl } = relayContext;
         const manifestWindow = readLastManifestWindow(manifestDir);
         if (manifestWindow !== null) {
             // The committed audit trail is the source of truth: the contract has no
@@ -105311,7 +105352,6 @@ async function main() {
             sinceIso = parseSince(sinceInput);
             cycleId = parseCycleId(cycleIdInput);
         }
-        relayContext = { server, vault, keypair };
     }
     // --- ingestion + issue counts ---
     const octokit = getOctokit(githubToken);
