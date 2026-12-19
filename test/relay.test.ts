@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Account, Contract, Keypair, nativeToScVal, rpc, xdr } from '@stellar/stellar-sdk';
+import { Account, Contract, Keypair, Networks, nativeToScVal, rpc, xdr } from '@stellar/stellar-sdk';
 
 const mocks = vi.hoisted(() => ({
   serverCtor: vi.fn(),
@@ -65,6 +65,19 @@ describe('relay dry-run context (unit)', () => {
     expect(context).toBeUndefined();
     expect(mocks.serverCtor).not.toHaveBeenCalled();
     expect(mocks.fromSecret).not.toHaveBeenCalled();
+  });
+});
+
+describe('relay network passphrase mapping (unit)', () => {
+  it('uses the testnet passphrase for a testnet registry', () => {
+    expect(networkPassphrase('testnet')).toBe(Networks.TESTNET);
+    expect(networkPassphrase('testnet')).toBe('Test SDF Network ; September 2015');
+  });
+
+  it('pins the passphrase mapping for both networks', () => {
+    expect(networkPassphrase('testnet')).toBe(Networks.TESTNET);
+    expect(networkPassphrase('mainnet')).toBe(Networks.PUBLIC);
+    expect(networkPassphrase('mainnet')).toBe('Public Global Stellar Network ; September 2015');
   });
 });
 
