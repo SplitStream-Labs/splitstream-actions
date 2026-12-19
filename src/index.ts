@@ -21,7 +21,7 @@ import {
 } from './manifest.js';
 import { buildMerkleRoot } from './merkle.js';
 import { queryCycleInfo, relayCycleRoot } from './relay.js';
-import { formatFinding, isBlocking, scanDirectory } from './scanner.js';
+import { formatFinding, isBlocking, renderFindingsSummaryMarkdown, scanDirectory } from './scanner.js';
 
 /**
  * Orchestrator:
@@ -85,6 +85,11 @@ async function main(): Promise<void> {
   const cycleIdInput = core.getInput('cycle_id');
   const sinceInput = core.getInput('since');
   const malwareScan = core.getInput('malware_scan').trim() !== 'false';
+  const excludeAuthorsInput = core.getInput('exclude_authors');
+  const excludedAuthors = excludeAuthorsInput
+    .split(',')
+    .map((handle) => handle.trim())
+    .filter((handle) => handle !== '');
 
   const githubToken = process.env.GITHUB_TOKEN;
   if (githubToken === undefined || githubToken === '') {
@@ -104,6 +109,9 @@ async function main(): Promise<void> {
       else core.warning(line);
     }
     const blocking = findings.filter(isBlocking);
+    if (process.env.GITHUB_STEP_SUMMARY) {
+      await core.summary.addRaw(renderFindingsSummaryMarkdown(findings), true).write();
+    }
     if (blocking.length > 0) {
       throw new ActionError(
         `malware scan failed with ${blocking.length} high/critical finding(s); ` +
@@ -214,7 +222,18 @@ async function main(): Promise<void> {
     `ingested ${mergedPrCount} merged PR(s) in window; ${contributions.length} (PR, issue) contribution(s) with closing references`,
   );
 
-  const { countsByGithub, unregistered } = countIssuesByContributor(contributions, registry);
+  const { countsByGithub, unregistered, excluded } = countIssuesByContributor(
+    contributions,
+    registry,
+    { excludedAuthors },
+  );
+  if (excluded.length > 0) {
+    core.info(
+      `excluded PR authors (via exclude_authors): ${excluded
+        .map((entry) => `${entry.github}=${entry.issues}`)
+        .join(', ')}`,
+    );
+  }
   if (unregistered.length > 0) {
     core.warning(
       `unregistered PR authors are NOT paid this cycle; add them to ${configPath} before the next cycle:`,
@@ -240,6 +259,7 @@ async function main(): Promise<void> {
     entries: payouts.entries,
     dustRemainder: payouts.dustRemainder,
     merkleRoot: merkleRootHex,
+    merkle,
   });
 
   const manifestPath = join(manifestDir, dryRun ? `cycle-${cycleId}.dry-run.json` : `cycle-${cycleId}.json`);
