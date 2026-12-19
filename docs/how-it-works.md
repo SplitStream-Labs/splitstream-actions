@@ -8,7 +8,11 @@ One workflow run closes one cycle. Everything below happens inside
    download-and-run shell lines, reverse shells, cryptominers, obfuscated
    `eval`, remote code loading, and Unicode bidi-control characters. High and
    critical findings are errors and fail the run before anything is computed;
-   low and medium findings are warnings. `.git/`, `node_modules/`, `dist/`,
+   low and medium findings are warnings. A markdown table of findings is
+   written to the job summary so reviewers see them on the run page. Matching
+   is bounded — lines are truncated to 10,000 chars and each file has a 1s
+   scan budget; hitting either bound is reported as a low-severity finding
+   rather than silently skipped. `.git/`, `node_modules/`, `dist/`,
    `target/`, and test fixtures are skipped.
 1. **Registry load**. `loadRegistry()` (`src/registry.ts`) reads the file at
    `config_path` (default `.github/splitstream.yml`) and validates it against
@@ -49,7 +53,9 @@ One workflow run closes one cycle. Everything below happens inside
    [Manifest reference](./manifest-reference.md#merkle-leaf-format).
 7. **Write the manifest**. `manifests/cycle-<id>.json` (`cycle-<id>.dry-run.json`
    in a dry run) is written **before** any relay, so the on-chain root is always
-   reproducible from a file in git history.
+   reproducible from a file in git history. New manifests include
+   `"version": 1`; run `npm run verify:manifest` to validate the format version
+   and re-derive the stored Merkle root.
 8. **Relay**. Unless `dry_run`, `relayCycleRoot()` (`src/relay.ts`) builds and
    signs `post_cycle_root(cycle_id, root, total_amount)`, submits it via Soroban
    RPC, polls until the transaction lands, and fails the run if it does not.
