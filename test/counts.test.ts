@@ -89,6 +89,7 @@ describe('countIssuesByContributor', () => {
     expect(attribution.countsByGithub.size).toBe(0);
     expect(attribution.unregistered).toHaveLength(0);
     expect(attribution.warnings).toEqual([]);
+    expect(attribution.excluded).toHaveLength(0);
   });
 
   it('warns when one issue is referenced by PRs from different authors (#92)', () => {
@@ -144,5 +145,54 @@ describe('countIssuesByContributor', () => {
     expect(attribution.warnings).toHaveLength(1);
     expect(attribution.warnings[0]).toContain('some-dev (#4, #5)');
     expect(attribution.warnings[0]).toContain('Tester (#6)');
+  });
+
+  it('excludes maintainer PRs when opted in via excludedAuthors (#86)', () => {
+    const attribution = countIssuesByContributor(
+      [
+        contribution({ prAuthor: 'octocat', issueNumber: 1 }),
+        contribution({ prAuthor: 'octocat', issueNumber: 2 }),
+        contribution({ prAuthor: 'some-dev', issueNumber: 3 }),
+      ],
+      REGISTRY,
+      { excludedAuthors: ['octocat'] },
+    );
+    expect(attribution.countsByGithub.has('octocat')).toBe(false);
+    expect(attribution.countsByGithub.get('some-dev')).toBe(1);
+    expect(attribution.countsByGithub.size).toBe(1);
+    expect(attribution.unregistered).toHaveLength(0);
+    expect(attribution.excluded).toEqual([
+      expect.objectContaining({ github: 'octocat', issues: 2 }),
+    ]);
+  });
+
+  it('matches excludedAuthors case-insensitively and tolerates leading @ / whitespace (#86)', () => {
+    const attribution = countIssuesByContributor(
+      [
+        contribution({ prAuthor: 'OctoCAt', issueNumber: 1 }),
+        contribution({ prAuthor: 'some-dev', issueNumber: 2 }),
+      ],
+      REGISTRY,
+      { excludedAuthors: ['  @OCTOCAT  ', ''] },
+    );
+    expect(attribution.countsByGithub.has('octocat')).toBe(false);
+    expect(attribution.countsByGithub.get('some-dev')).toBe(1);
+    expect(attribution.excluded).toHaveLength(1);
+  });
+
+  it('records excluded unregistered authors under excluded rather than unregistered (#86)', () => {
+    const attribution = countIssuesByContributor(
+      [
+        contribution({ prAuthor: 'maintainer-bot', issueNumber: 10 }),
+        contribution({ prAuthor: 'some-dev', issueNumber: 11 }),
+      ],
+      REGISTRY,
+      { excludedAuthors: ['maintainer-bot'] },
+    );
+    expect(attribution.unregistered).toHaveLength(0);
+    expect(attribution.excluded).toEqual([
+      expect.objectContaining({ github: 'maintainer-bot', issues: 1 }),
+    ]);
+    expect(attribution.countsByGithub.get('some-dev')).toBe(1);
   });
 });

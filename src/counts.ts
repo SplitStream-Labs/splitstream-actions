@@ -29,12 +29,36 @@ export interface CountsAttribution {
    * totalIssuesClosed (the payout denominator).
    */
   warnings: string[];
+  /** PR authors explicitly excluded from counts (e.g. maintainer cleanup PRs). */
+  excluded: Array<{ github: string; issues: number; repos: string[] }>;
+}
+
+export interface CountIssuesOptions {
+  /**
+   * Optional list of GitHub handles whose PRs should be excluded from
+   * contributor counts and the payout denominator (case-insensitive, leading
+   * `@` ignored). Opt-in: omitted/empty counts every registered contributor.
+   */
+  excludedAuthors?: Iterable<string>;
+}
+
+function normalizeHandle(handle: string): string {
+  return handle.trim().replace(/^@/, '').toLowerCase();
 }
 
 export function countIssuesByContributor(
   contributions: Contribution[],
   registry: SplitstreamConfig,
+  options: CountIssuesOptions = {},
 ): CountsAttribution {
+  const excludedHandles = new Set<string>();
+  if (options.excludedAuthors !== undefined) {
+    for (const raw of options.excludedAuthors) {
+      const normalized = normalizeHandle(raw);
+      if (normalized !== '') excludedHandles.add(normalized);
+    }
+  }
+
   const totals = new Map<string, { issues: Set<string>; repos: Set<string> }>();
   // issueKey -> lowercased author handle -> the PR numbers claiming that issue.
   const claimsByIssue = new Map<string, Map<string, { github: string; prs: Set<number> }>>();
@@ -62,8 +86,13 @@ export function countIssuesByContributor(
 
   const countsByGithub = new Map<string, number>();
   const unregistered: CountsAttribution['unregistered'] = [];
+  const excluded: CountsAttribution['excluded'] = [];
 
   for (const [handle, { issues, repos }] of totals) {
+    if (excludedHandles.has(normalizeHandle(handle))) {
+      excluded.push({ github: handle, issues: issues.size, repos: [...repos] });
+      continue;
+    }
     const contributor = findContributor(registry, handle);
     if (contributor === undefined) {
       unregistered.push({ github: handle, issues: issues.size, repos: [...repos] });
@@ -88,5 +117,5 @@ export function countIssuesByContributor(
     );
   }
 
-  return { countsByGithub, unregistered, warnings };
+  return { countsByGithub, unregistered, excluded, warnings };
 }
