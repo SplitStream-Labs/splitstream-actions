@@ -94529,8 +94529,6 @@ function getOctokit(token, options, ...additionalPlugins) {
     return new GitHubWithPlugins(getOctokitOptions(token, options));
 }
 //# sourceMappingURL=github.js.map
-;// CONCATENATED MODULE: external "node:fs"
-const external_node_fs_namespaceObject = __WEBPACK_EXTERNAL_createRequire(import.meta.url)("node:fs");
 ;// CONCATENATED MODULE: external "node:path"
 const external_node_path_namespaceObject = __WEBPACK_EXTERNAL_createRequire(import.meta.url)("node:path");
 ;// CONCATENATED MODULE: external "node:process"
@@ -94538,6 +94536,8 @@ const external_node_process_namespaceObject = __WEBPACK_EXTERNAL_createRequire(i
 var external_node_process_default = /*#__PURE__*/__nccwpck_require__.n(external_node_process_namespaceObject);
 // EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/keypair.js + 2 modules
 var base_keypair = __nccwpck_require__(8477);
+;// CONCATENATED MODULE: external "node:fs"
+const external_node_fs_namespaceObject = __WEBPACK_EXTERNAL_createRequire(import.meta.url)("node:fs");
 // EXTERNAL MODULE: ./node_modules/yaml/dist/index.js
 var dist = __nccwpck_require__(8815);
 ;// CONCATENATED MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/network.js
@@ -104263,6 +104263,7 @@ function verifyMerkleProof(stellarPubkey, amount, proof, root) {
 
 
 
+
 /**
  * Issue-count -> payout computation. The formula is FROZEN (shared contract
  * with splitstream-core and splitstream-sdk-cli):
@@ -104534,6 +104535,90 @@ function buildManifest(opts) {
         dustRemainder: opts.dustRemainder,
         merkleRoot: opts.merkleRoot,
     };
+}
+/**
+ * Rejects a cycle window that starts before the last committed manifest was
+ * generated. Such a window overlaps the previous cycle and could count the
+ * same merged PRs twice. A `since` exactly equal to the last `generatedAt`
+ * is the normal, non-overlapping boundary; with no committed manifest
+ * (cycle 0) any valid `since` is allowed.
+ */
+function assertNonOverlappingCycleWindow(sinceIso, lastWindow) {
+    const sinceMs = Date.parse(sinceIso);
+    if (Number.isNaN(sinceMs)) {
+        throw new ManifestError(`since must be a valid ISO 8601 timestamp, got '${sinceIso}'`);
+    }
+    if (lastWindow === null)
+        return;
+    if (sinceMs < Date.parse(lastWindow.generatedAt)) {
+        throw new ManifestError(`since '${sinceIso}' precedes the last committed manifest's generatedAt ` +
+            `'${lastWindow.generatedAt}' (cycle ${lastWindow.cycleId}); refusing to start an ` +
+            `overlapping cycle window that could double-count merged PRs`);
+    }
+}
+function markdownCell(value) {
+    return value.replaceAll('|', '\\|').replaceAll(/\r?\n/g, ' ');
+}
+/**
+ * Human-readable markdown summary of a distribution manifest, shared by the
+ * job summary and the run log so the two can never drift apart. Pure
+ * formatting — amounts stay decimal strings, exactly as recorded.
+ */
+function buildManifestSummaryMarkdown(manifest, opts = {}) {
+    const lines = [
+        `## Distribution manifest — cycle ${manifest.cycleId}`,
+        '',
+        `- Generated: \`${manifest.generatedAt}\``,
+        `- Pool: \`${manifest.poolAmount}\` stroops`,
+        `- Total issues closed: ${manifest.totalIssuesClosed}`,
+        `- Dust remainder: \`${manifest.dustRemainder}\` stroops (left in vault)`,
+        `- Merkle root: \`${manifest.merkleRoot}\``,
+    ];
+    if (opts.manifestPath !== undefined) {
+        lines.push(`- Manifest: \`${opts.manifestPath}\``);
+    }
+    if (opts.dryRun !== undefined) {
+        lines.push(`- Dry run: ${opts.dryRun ? 'yes' : 'no'}`);
+    }
+    lines.push('', '| Contributor | Issues closed | Amount (stroops) | Stellar |', '| --- | ---: | ---: | --- |');
+    if (manifest.entries.length === 0) {
+        lines.push('| _none_ | 0 | 0 | — |');
+    }
+    else {
+        for (const entry of manifest.entries) {
+            lines.push(`| ${markdownCell(entry.github)} | ${entry.issuesClosed} | ${entry.amount} | ${markdownCell(entry.stellar)} |`);
+        }
+    }
+    return `${lines.join('\n')}\n`;
+}
+/**
+ * Writes a manifest atomically: the JSON goes to a uniquely named temp file
+ * in the same directory, is flushed to disk, and is then renamed over the
+ * target. A crash mid-write can therefore only leave a stray temp file —
+ * never a truncated `cycle-<id>.json` in the audit trail. On failure the
+ * temp file is removed and any pre-existing manifest is left untouched.
+ */
+function writeManifestAtomically(manifestPath, manifest) {
+    const dir = (0,external_node_path_namespaceObject.dirname)(manifestPath);
+    const tempPath = (0,external_node_path_namespaceObject.join)(dir, `.${(0,external_node_path_namespaceObject.basename)(manifestPath)}.tmp-${process.pid}-${(0,external_node_crypto_.randomUUID)()}`);
+    try {
+        (0,external_node_fs_namespaceObject.mkdirSync)(dir, { recursive: true });
+        const fd = (0,external_node_fs_namespaceObject.openSync)(tempPath, 'wx');
+        try {
+            (0,external_node_fs_namespaceObject.writeFileSync)(fd, `${JSON.stringify(manifest, null, 2)}\n`);
+            (0,external_node_fs_namespaceObject.fsyncSync)(fd);
+        }
+        finally {
+            (0,external_node_fs_namespaceObject.closeSync)(fd);
+        }
+        (0,external_node_fs_namespaceObject.renameSync)(tempPath, manifestPath);
+    }
+    catch (err) {
+        (0,external_node_fs_namespaceObject.rmSync)(tempPath, { force: true });
+        if (err instanceof ManifestError)
+            throw err;
+        throw new ManifestError(`cannot write manifest '${manifestPath}' atomically: ${describeError(err)}`, { cause: err });
+    }
 }
 
 // EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/rpc/server.js + 6 modules
@@ -105165,7 +105250,6 @@ function renderFindingsSummaryMarkdown(findings, maxRows = 50) {
 
 
 
-
 /**
  * Orchestrator:
  *   1. Validate inputs + contributor registry (fail loudly on any malformed entry).
@@ -105280,11 +105364,20 @@ async function main() {
             throw new ActionError('`cycle_id` input is required in dry-run mode');
         sinceIso = parseSince(sinceInput);
         cycleId = parseCycleId(cycleIdInput);
+        // Even a dry run must not start before the last committed boundary:
+        // that window overlaps the previous cycle and could double-count PRs.
+        assertNonOverlappingCycleWindow(sinceIso, readLastManifestWindow(manifestDir));
         info(`dry-run: cycle #${cycleId}, window since ${sinceIso} (no on-chain queries)`);
     }
     else {
         const { server, vault, keypair, rpcUrl } = relayContext;
         const manifestWindow = readLastManifestWindow(manifestDir);
+        if (sinceInput !== '') {
+            // The audit trail defines the boundary, but an explicitly supplied
+            // `since` that precedes it signals an overlapping window — fail loudly
+            // instead of silently ignoring it.
+            assertNonOverlappingCycleWindow(parseSince(sinceInput), manifestWindow);
+        }
         if (manifestWindow !== null) {
             // The committed audit trail is the source of truth: the contract has no
             // "latest cycle" call, so chain state cannot define the window.
@@ -105366,11 +105459,11 @@ async function main() {
         merkle,
     });
     const manifestPath = (0,external_node_path_namespaceObject.join)(manifestDir, dryRun ? `cycle-${cycleId}.dry-run.json` : `cycle-${cycleId}.json`);
-    (0,external_node_fs_namespaceObject.mkdirSync)(manifestDir, { recursive: true });
-    (0,external_node_fs_namespaceObject.writeFileSync)(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+    writeManifestAtomically(manifestPath, manifest);
     info(`wrote distribution manifest to ${manifestPath}`);
     info(`pool=${manifest.poolAmount} stroops, totalIssuesClosed=${manifest.totalIssuesClosed}, ` +
         `dustRemainder=${manifest.dustRemainder} stroops (left in vault), merkleRoot=${merkleRootHex}`);
+    info(buildManifestSummaryMarkdown(manifest, { manifestPath, dryRun }));
     setOutput('cycle_id', String(cycleId));
     setOutput('manifest_path', manifestPath);
     setOutput('merkle_root', merkleRootHex);
@@ -105403,7 +105496,7 @@ async function main() {
         ['cycle', 'tx hash', 'status', 'ledger'],
         [String(cycleId), relayResult.hash, relayResult.status, String(relayResult.ledger)],
     ])
-        .addRaw(`Merkle root: \`${merkleRootHex}\` — manifest: \`${manifestPath}\``);
+        .addRaw(buildManifestSummaryMarkdown(manifest, { manifestPath, dryRun }));
     if (unregistered.length > 0) {
         summary
             .addHeading('Unregistered PR authors (not paid)')
