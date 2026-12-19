@@ -1,5 +1,16 @@
-import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import {
+  closeSync,
+  fsyncSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { buildMerkleRoot, MerkleError } from './merkle.js';
 import { describeError, findContributor, type SplitstreamConfig } from './registry.js';
 import { getMerkleProof, type MerkleTree } from './merkle.js';
@@ -399,4 +410,103 @@ export function buildManifest(opts: {
     dustRemainder: opts.dustRemainder,
     merkleRoot: opts.merkleRoot,
   };
+}
+/**
+ * Rejects a cycle window that starts before the last committed manifest was
+ * generated. Such a window overlaps the previous cycle and could count the
+ * same merged PRs twice. A `since` exactly equal to the last `generatedAt`
+ * is the normal, non-overlapping boundary; with no committed manifest
+ * (cycle 0) any valid `since` is allowed.
+ */
+export function assertNonOverlappingCycleWindow(
+  sinceIso: string,
+  lastWindow: ManifestWindow | null,
+): void {
+  const sinceMs = Date.parse(sinceIso);
+  if (Number.isNaN(sinceMs)) {
+    throw new ManifestError(`since must be a valid ISO 8601 timestamp, got '${sinceIso}'`);
+  }
+  if (lastWindow === null) return;
+  if (sinceMs < Date.parse(lastWindow.generatedAt)) {
+    throw new ManifestError(
+      `since '${sinceIso}' precedes the last committed manifest's generatedAt ` +
+        `'${lastWindow.generatedAt}' (cycle ${lastWindow.cycleId}); refusing to start an ` +
+        `overlapping cycle window that could double-count merged PRs`,
+    );
+  }
+}
+
+function markdownCell(value: string): string {
+  return value.replaceAll('|', '\\|').replaceAll(/\r?\n/g, ' ');
+}
+
+/**
+ * Human-readable markdown summary of a distribution manifest, shared by the
+ * job summary and the run log so the two can never drift apart. Pure
+ * formatting — amounts stay decimal strings, exactly as recorded.
+ */
+export function buildManifestSummaryMarkdown(
+  manifest: DistributionManifest,
+  opts: { manifestPath?: string; dryRun?: boolean } = {},
+): string {
+  const lines = [
+    `## Distribution manifest — cycle ${manifest.cycleId}`,
+    '',
+    `- Generated: \`${manifest.generatedAt}\``,
+    `- Pool: \`${manifest.poolAmount}\` stroops`,
+    `- Total issues closed: ${manifest.totalIssuesClosed}`,
+    `- Dust remainder: \`${manifest.dustRemainder}\` stroops (left in vault)`,
+    `- Merkle root: \`${manifest.merkleRoot}\``,
+  ];
+  if (opts.manifestPath !== undefined) {
+    lines.push(`- Manifest: \`${opts.manifestPath}\``);
+  }
+  if (opts.dryRun !== undefined) {
+    lines.push(`- Dry run: ${opts.dryRun ? 'yes' : 'no'}`);
+  }
+  lines.push(
+    '',
+    '| Contributor | Issues closed | Amount (stroops) | Stellar |',
+    '| --- | ---: | ---: | --- |',
+  );
+  if (manifest.entries.length === 0) {
+    lines.push('| _none_ | 0 | 0 | — |');
+  } else {
+    for (const entry of manifest.entries) {
+      lines.push(
+        `| ${markdownCell(entry.github)} | ${entry.issuesClosed} | ${entry.amount} | ${markdownCell(entry.stellar)} |`,
+      );
+    }
+  }
+  return `${lines.join('\n')}\n`;
+}
+
+/**
+ * Writes a manifest atomically: the JSON goes to a uniquely named temp file
+ * in the same directory, is flushed to disk, and is then renamed over the
+ * target. A crash mid-write can therefore only leave a stray temp file —
+ * never a truncated `cycle-<id>.json` in the audit trail. On failure the
+ * temp file is removed and any pre-existing manifest is left untouched.
+ */
+export function writeManifestAtomically(manifestPath: string, manifest: DistributionManifest): void {
+  const dir = dirname(manifestPath);
+  const tempPath = join(dir, `.${basename(manifestPath)}.tmp-${process.pid}-${randomUUID()}`);
+  try {
+    mkdirSync(dir, { recursive: true });
+    const fd = openSync(tempPath, 'wx');
+    try {
+      writeFileSync(fd, `${JSON.stringify(manifest, null, 2)}\n`);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    renameSync(tempPath, manifestPath);
+  } catch (err) {
+    rmSync(tempPath, { force: true });
+    if (err instanceof ManifestError) throw err;
+    throw new ManifestError(
+      `cannot write manifest '${manifestPath}' atomically: ${describeError(err)}`,
+      { cause: err },
+    );
+  }
 }

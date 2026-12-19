@@ -144,7 +144,10 @@ GITHUB_TOKEN / ORACLE_SECRET ┘                                                
    queried for the boundary; `get_cycle_info(cycle_id)` is called only as a
    sanity check that the committed manifest's cycle actually landed on-chain.
    For cycle 0 (no committed manifest) and dry runs, the `since` input supplies
-   the boundary. One shared window for the whole org.
+   the boundary. One shared window for the whole org. A `since` earlier than
+   the last committed manifest's `generatedAt` is rejected — that window would
+   overlap the previous cycle and could double-count merged PRs. Dry-run
+   artifacts (`cycle-<id>.dry-run.json`) never advance the window.
 3. **Ingest** — for every repo in the registry, crawls merged PRs inside the
    window and matches GitHub closing keywords in PR bodies. Issue numbers are
    always resolved as owner/repo/issueNumber — numbers are only unique per repo.
@@ -155,7 +158,8 @@ GITHUB_TOKEN / ORACLE_SECRET ┘                                                
    [count-based payout rule](#the-count-based-payout-rule) is applied per
    contributor. The leaf format is unchanged by that formula: the contract only
    ever verifies `(address, amount)` pairs, so the formula never enters the leaf.
-5. **Manifest + Merkle** — the distribution manifest is written to
+5. **Manifest + Merkle** — the distribution manifest is written atomically
+   (temp file in the same directory, then rename) to
    `manifests/cycle-<id>.json` **before** any relay, so the on-chain root is
    always independently reproducible from a file in git history. The Merkle
    leaves are `sha256(Address XDR || i128 XDR)` — byte-identical to
