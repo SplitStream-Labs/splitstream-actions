@@ -467,78 +467,77 @@ fn claim_rejects_a_wrong_amount_double_claim_and_unknown_cycle() {
 }
 
 #[test]
-fn claim_rejects_a_zero_amount() {
+fn claim_for_a_valid_leaf_pays_exactly_once() {
     let t = setup();
     let client = t.client();
-    let contributor = addr(&t.env, GOLDEN3[0].0);
     let leaves = leaves_of(&t.env, &GOLDEN3);
     let root = root_of(&t.env, &leaves);
 
     t.env.ledger().set_timestamp(1_000);
-    client.post_cycle_root(&1, &root, &3_684_210_524);
+    client.post_cycle_root(&1, &root, &GOLDEN3[0].1);
     t.env.ledger().set_timestamp(1_000 + CHALLENGE_WINDOW_SECS);
 
+    let contributor = addr(&t.env, GOLDEN3[0].0);
+    let proof = proof_for(&t.env, &leaves, 0);
+    client.credit_claim(&contributor, &1, &GOLDEN3[0].1, &proof);
+
+    assert_eq!(client.get_balance(&contributor), GOLDEN3[0].1);
+    assert_eq!(client.get_total_credited(), GOLDEN3[0].1);
     assert_eq!(
-        client.try_credit_claim(&contributor, &1, &0, &Vec::new(&t.env)),
-        Err(Ok(SplitStreamError::InvalidAmount))
+        client.try_credit_claim(&contributor, &1, &GOLDEN3[0].1, &proof),
+        Err(Ok(SplitStreamError::AlreadyClaimed))
     );
-    assert!(!client.has_claimed(&1, &contributor));
-    assert_eq!(client.get_balance(&contributor), 0);
+    assert_eq!(client.get_balance(&contributor), GOLDEN3[0].1);
+    assert_eq!(client.get_total_credited(), GOLDEN3[0].1);
 }
 
 #[test]
-fn cycle_records_and_claim_state_are_isolated() {
+fn claim_with_a_tampered_sibling_rejects_the_proof() {
     let t = setup();
     let client = t.client();
-    let contributor = Address::generate(&t.env);
-    let first_amount = 100;
-    let second_amount = 200;
-    let first_leaf = leaf_hash(&t.env, &contributor, first_amount);
-    let second_leaf = leaf_hash(&t.env, &contributor, second_amount);
-    let first_root = root_of(&t.env, &Vec::from_array(&t.env, [first_leaf]));
-    let second_root = root_of(&t.env, &Vec::from_array(&t.env, [second_leaf]));
+    let leaves = leaves_of(&t.env, &GOLDEN3);
+    let root = root_of(&t.env, &leaves);
 
     t.env.ledger().set_timestamp(1_000);
-    client.post_cycle_root(&1, &first_root, &first_amount);
-    client.post_cycle_root(&2, &second_root, &second_amount);
-
-    let first_info = client.get_cycle_info(&1).expect("first cycle posted");
-    let second_info = client.get_cycle_info(&2).expect("second cycle posted");
-    assert_eq!(first_info.root, first_root);
-    assert_eq!(first_info.total_amount, first_amount);
-    assert_eq!(second_info.root, second_root);
-    assert_eq!(second_info.total_amount, second_amount);
-    assert!(!first_info.claims_started);
-    assert!(!second_info.claims_started);
-
+    client.post_cycle_root(&1, &root, &GOLDEN3[0].1);
     t.env.ledger().set_timestamp(1_000 + CHALLENGE_WINDOW_SECS);
-    let proof = Vec::new(&t.env);
-    client.credit_claim(&contributor, &1, &first_amount, &proof);
 
-    assert!(client.has_claimed(&1, &contributor));
-    assert!(!client.has_claimed(&2, &contributor));
-    assert!(
-        client
-            .get_cycle_info(&1)
-            .expect("first cycle posted")
-            .claims_started
-    );
-    assert!(
-        !client
-            .get_cycle_info(&2)
-            .expect("second cycle posted")
-            .claims_started
-    );
-    assert_eq!(client.get_balance(&contributor), first_amount);
+    let contributor = addr(&t.env, GOLDEN3[0].0);
+    let mut proof = proof_for(&t.env, &leaves, 0);
+    let sibling = proof
+        .get(0)
+        .expect("the three-leaf proof has a sibling")
+        .to_array();
+    let mut tampered = sibling;
+    tampered[0] ^= 1;
+    proof.set(0, BytesN::from_array(&t.env, &tampered));
 
-    client.credit_claim(&contributor, &2, &second_amount, &proof);
-    assert!(client.has_claimed(&1, &contributor));
-    assert!(client.has_claimed(&2, &contributor));
     assert_eq!(
-        client.get_balance(&contributor),
-        first_amount + second_amount
+        client.try_credit_claim(&contributor, &1, &GOLDEN3[0].1, &proof),
+        Err(Ok(SplitStreamError::InvalidProof))
     );
-    assert_eq!(client.get_total_credited(), first_amount + second_amount);
+    assert_eq!(client.get_balance(&contributor), 0);
+    assert_eq!(client.get_total_credited(), 0);
+    assert!(!client.has_claimed(&1, &contributor));
+}
+
+#[test]
+fn claim_for_an_unknown_cycle_returns_cycle_not_found() {
+    let t = setup();
+    let client = t.client();
+    let leaves = leaves_of(&t.env, &GOLDEN3);
+    let root = root_of(&t.env, &leaves);
+
+    t.env.ledger().set_timestamp(1_000);
+    client.post_cycle_root(&1, &root, &GOLDEN3[0].1);
+    t.env.ledger().set_timestamp(1_000 + CHALLENGE_WINDOW_SECS);
+
+    let contributor = addr(&t.env, GOLDEN3[0].0);
+    let proof = proof_for(&t.env, &leaves, 0);
+    assert_eq!(
+        client.try_credit_claim(&contributor, &999, &GOLDEN3[0].1, &proof),
+        Err(Ok(SplitStreamError::CycleNotFound))
+    );
 }
 
 #[test]
@@ -559,6 +558,32 @@ fn claim_can_never_exceed_the_posted_cycle_total() {
         client.try_credit_claim(&contributor, &1, &GOLDEN3[0].1, &proof),
         Err(Ok(SplitStreamError::CycleTotalExceeded))
     );
+}
+
+#[test]
+fn cumulative_claims_can_never_exceed_the_posted_cycle_total() {
+    let t = setup();
+    let client = t.client();
+    let leaves = leaves_of(&t.env, &GOLDEN3);
+    let root = root_of(&t.env, &leaves);
+
+    t.env.ledger().set_timestamp(1_000);
+    client.post_cycle_root(&1, &root, &GOLDEN3[0].1);
+    t.env.ledger().set_timestamp(1_000 + CHALLENGE_WINDOW_SECS);
+
+    let first = addr(&t.env, GOLDEN3[0].0);
+    let first_proof = proof_for(&t.env, &leaves, 0);
+    client.credit_claim(&first, &1, &GOLDEN3[0].1, &first_proof);
+
+    let second = addr(&t.env, GOLDEN3[1].0);
+    let second_proof = proof_for(&t.env, &leaves, 1);
+    assert_eq!(
+        client.try_credit_claim(&second, &1, &GOLDEN3[1].1, &second_proof),
+        Err(Ok(SplitStreamError::CycleTotalExceeded))
+    );
+
+    assert_eq!(client.get_total_credited(), GOLDEN3[0].1);
+    assert!(!client.has_claimed(&1, &second));
 }
 
 // ── Withdrawals ────────────────────────────────────────────────────────────

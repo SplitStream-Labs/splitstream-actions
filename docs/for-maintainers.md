@@ -40,6 +40,8 @@ forced to `false`. `since` is not settable on this path.
 | `malware_scan` | `true` | Scan the checkout for malware indicators before computing the manifest; fails the run on high/critical findings. |
 
 The workflow requests `contents: write`, `issues: read`, `pull-requests: read`.
+It refuses to run in a fork before checkout or before any relay secret is
+passed to a step. Run cycle closes from the canonical repository.
 
 ### The unset-variable guard
 
@@ -56,6 +58,9 @@ cannot use the schedule path at all: `since` is required in that case and the
 schedule path never supplies it. Run cycle 0 manually.
 
 ## The registry — `.github/splitstream.yml`
+
+See the [Registry reference](./registry-reference.md) for every field's type,
+constraints, and a complete valid example.
 
 ```yaml
 version: 1
@@ -130,6 +135,9 @@ What to check in the log:
 - `issues counted: handle=N, ...` — the denominator. Confirm nobody is missing.
 - Warnings for unregistered authors, each with their handle and issue count. Add
   them to the registry before the real cycle; they are paid nothing this cycle.
+- Warnings for PRs updated after merge (possible post-merge body edits), each
+  with the PR and `updated_at` timestamp — check whether closing keywords were
+  added after merge, since that changes payout math.
 - The summary line `pool=... totalIssuesClosed=... dustRemainder=... (left in
   vault), merkleRoot=...`. `dustRemainder` is expected to be small; a large one
   means the pool barely divides among the counts.
