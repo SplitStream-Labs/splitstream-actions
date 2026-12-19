@@ -103919,14 +103919,34 @@ async function findMergedPullRequests(octokit, repos, sinceIso) {
         throw new IngestError(`cycle window boundary is not a valid ISO 8601 timestamp: '${sinceIso}'`);
     }
     for (const { owner, name: repo } of repos) {
-        let results;
+        // GitHub's list endpoint cannot filter by merged_at, so narrow the crawl
+        // by ordering: sort by updated_at descending and stop paging once a whole
+        // page was last updated before the window. That is safe because merging
+        // updates a PR, so merged_at <= updated_at — a PR merged inside the
+        // window cannot appear on a page where every updated_at predates it. The
+        // exact merged_at >= since filter below still decides inclusion.
+        const results = [];
         try {
-            results = await octokit.paginate(octokit.rest.pulls.list, {
-                owner,
-                repo,
-                state: 'closed',
-                per_page: 100,
-            });
+            for (let page = 1;; page++) {
+                const { data } = await octokit.rest.pulls.list({
+                    owner,
+                    repo,
+                    state: 'closed',
+                    sort: 'updated',
+                    direction: 'desc',
+                    per_page: 100,
+                    page,
+                });
+                results.push(...data);
+                if (data.length < 100)
+                    break;
+                const pagePredatesWindow = data.every((pr) => {
+                    const updatedMs = Date.parse(pr.updated_at);
+                    return !Number.isNaN(updatedMs) && updatedMs < sinceMs;
+                });
+                if (pagePredatesWindow)
+                    break;
+            }
         }
         catch (err) {
             throw new IngestError(`failed to list closed PRs for ${owner}/${repo}: ${describeError(err)}`, { cause: err });
@@ -103946,6 +103966,21 @@ async function findMergedPullRequests(octokit, repos, sinceIso) {
                 warnings.push(`PR #${pr.number} in ${owner}/${repo} has no author; skipped`);
                 continue;
             }
+            const updatedAt = pr.updated_at ?? null;
+            let bodyEditedAt = null;
+            if (updatedAt !== null) {
+                const updatedAtMs = Date.parse(updatedAt);
+                if (Number.isNaN(updatedAtMs)) {
+                    warnings.push(`PR #${pr.number} in ${owner}/${repo} has an unparseable updated_at '${updatedAt}'; ` +
+                        `post-merge edit detection skipped`);
+                }
+                else if (updatedAtMs > mergedAtMs) {
+                    bodyEditedAt = updatedAt;
+                    warnings.push(`PR #${pr.number} in ${owner}/${repo} was updated after merge at ${updatedAt} ` +
+                        `(merged_at ${pr.merged_at}); its body may have been edited post-merge and changed ` +
+                        `closing references — verify before payout`);
+                }
+            }
             prs.push({
                 owner,
                 repo,
@@ -103954,9 +103989,13 @@ async function findMergedPullRequests(octokit, repos, sinceIso) {
                 author,
                 mergedAt: pr.merged_at,
                 body: pr.body ?? null,
+                updatedAt,
+                bodyEditedAt,
             });
         }
     }
+    // Deterministic order regardless of API paging order: oldest merge first.
+    prs.sort((a, b) => Date.parse(a.mergedAt) - Date.parse(b.mergedAt) || a.number - b.number);
     return { prs, warnings };
 }
 async function ingestCycle(octokit, repos, sinceIso) {
@@ -103980,7 +104019,18 @@ async function ingestCycle(octokit, repos, sinceIso) {
 
 ;// CONCATENATED MODULE: ./src/counts.ts
 
-function countIssuesByContributor(contributions, registry) {
+function normalizeHandle(handle) {
+    return handle.trim().replace(/^@/, '').toLowerCase();
+}
+function countIssuesByContributor(contributions, registry, options = {}) {
+    const excludedHandles = new Set();
+    if (options.excludedAuthors !== undefined) {
+        for (const raw of options.excludedAuthors) {
+            const normalized = normalizeHandle(raw);
+            if (normalized !== '')
+                excludedHandles.add(normalized);
+        }
+    }
     const totals = new Map();
     for (const contribution of contributions) {
         // Distinctness is per (owner, repo, issueNumber) — issue numbers are only
@@ -103996,7 +104046,12 @@ function countIssuesByContributor(contributions, registry) {
     }
     const countsByGithub = new Map();
     const unregistered = [];
+    const excluded = [];
     for (const [handle, { issues, repos }] of totals) {
+        if (excludedHandles.has(normalizeHandle(handle))) {
+            excluded.push({ github: handle, issues: issues.size, repos: [...repos] });
+            continue;
+        }
         const contributor = findContributor(registry, handle);
         if (contributor === undefined) {
             unregistered.push({ github: handle, issues: issues.size, repos: [...repos] });
@@ -104005,12 +104060,157 @@ function countIssuesByContributor(contributions, registry) {
         const current = countsByGithub.get(contributor.github) ?? 0;
         countsByGithub.set(contributor.github, current + issues.size);
     }
-    return { countsByGithub, unregistered };
+    return { countsByGithub, unregistered, excluded };
 }
 
 // EXTERNAL MODULE: external "node:crypto"
 var external_node_crypto_ = __nccwpck_require__(7598);
+// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/generated/sc-val.js + 4 modules
+var sc_val = __nccwpck_require__(8497);
+// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/generated/int128-parts.js
+var int128_parts = __nccwpck_require__(7013);
+// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/index.js
+var xdr = __nccwpck_require__(8940);
+// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/generated/public-key.js + 1 modules
+var public_key = __nccwpck_require__(2959);
+// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/generated/sc-address.js + 1 modules
+var sc_address = __nccwpck_require__(3309);
+;// CONCATENATED MODULE: ./src/merkle.ts
+
+
+/**
+ * Merkle generation — must match splitstream-core's `merkle::leaf_hash` exactly.
+ *
+ * A leaf is
+ *
+ *   sha256( xdr_encode(ScVal(Address(stellar_pubkey))) || xdr_encode(ScVal(i128(amount))) )
+ *
+ * where both halves are the full ScVal XDR produced by soroban-sdk's `ToXdr`
+ * trait (verified against the Rust SDK source: ToXdr serializes "to XDR in its
+ * ScVal form", i.e. with the ScVal union discriminant):
+ *
+ *   - Address:   u32(SCV_ADDRESS=18) || u32(SC_ADDRESS_TYPE_ACCOUNT=0) || 32-byte ed25519
+ *   - i128:      u32(SCV_I128=10) || int64 hi || uint64 lo   (two's complement, 128-bit)
+ *
+ * We do NOT use any Merkle library's default leaf hashing (e.g.
+ * merkletreejs's double-sha256 of raw buffers) — the leaf bytes are produced
+ * here, from the contract's exact XDR layout, and pinned by the cross-language
+ * golden fixture in test/fixtures/merkle.golden.json.
+ *
+ * Tree construction: sorted-pair Merkle tree. At each level, children are
+ * paired left-to-right and concatenated in ascending byte order before
+ * hashing; an odd node is promoted to the next level unchanged. This must match
+ * the verification algorithm in the contract's merkle.rs.
+ */
+class merkle_MerkleError extends Error {
+    constructor(message, options) {
+        super(message, options);
+        this.name = 'MerkleError';
+    }
+}
+const I128_MIN = -(2n ** 127n);
+const I128_MAX = 2n ** 127n - 1n;
+/** ScVal encoding of a signed 128-bit amount (stroops), byte-identical to soroban-sdk's `i128.to_xdr()`. */
+function scvI128(amount) {
+    if (amount < I128_MIN || amount > I128_MAX) {
+        throw new merkle_MerkleError(`amount out of i128 range: ${amount}`);
+    }
+    const hi = BigInt.asIntN(64, amount >> 64n);
+    const lo = amount & 0xffffffffffffffffn;
+    return sc_val/* ScVal */.wq.scvI128(new int128_parts/* Int128Parts */.p({ hi: xdr/* Int64 */.CGN(hi), lo: xdr/* Uint64 */.Rf3(lo) }));
+}
+/** ScVal encoding of an ed25519 address, byte-identical to soroban-sdk's `Address.to_xdr()`. */
+function addressScVal(stellarPubkey) {
+    if (!strkey/* StrKey */.L8.isValidEd25519PublicKey(stellarPubkey)) {
+        throw new merkle_MerkleError(`invalid stellar public key: '${stellarPubkey}'`);
+    }
+    const pkBytes = strkey/* StrKey */.L8.decodeEd25519PublicKey(stellarPubkey);
+    const publicKey = public_key/* PublicKey */.J.publicKeyTypeEd25519(pkBytes);
+    const scAddress = sc_address/* ScAddress */.lu.scAddressTypeAccount(publicKey);
+    return sc_val/* ScVal */.wq.scvAddress(scAddress);
+}
+/** The 64-byte pre-image (Address XDR || i128 XDR) hashed into a leaf. */
+function leafPayload(stellarPubkey, amount) {
+    return Buffer.concat([addressScVal(stellarPubkey).toXDR(), scvI128(amount).toXDR()]);
+}
+/** sha256 of the leaf pre-image — the value compared against splitstream-core's `merkle::leaf_hash`. */
+function leafHash(stellarPubkey, amount) {
+    return (0,external_node_crypto_.createHash)('sha256').update(leafPayload(stellarPubkey, amount)).digest();
+}
+function hashSortedPair(a, b) {
+    const [lo, hi] = Buffer.compare(a, b) <= 0 ? [a, b] : [b, a];
+    return (0,external_node_crypto_.createHash)('sha256').update(Buffer.concat([lo, hi])).digest();
+}
+/**
+ * Builds the sorted-pair Merkle tree over the payout leaves.
+ *
+ * Leaf order is deterministic: ascending stellar pubkey bytes. The manifest
+ * entries may be in any order; the tree pins the order itself, so the root is
+ * reproducible from the manifest alone.
+ */
+function merkle_buildMerkleRoot(entries) {
+    if (entries.length === 0) {
+        throw new merkle_MerkleError('cannot build a Merkle tree from zero leaves');
+    }
+    const sorted = [...entries].sort((a, b) => {
+        const aKey = Buffer.from(strkey/* StrKey */.L8.decodeEd25519PublicKey(a.stellar));
+        const bKey = Buffer.from(strkey/* StrKey */.L8.decodeEd25519PublicKey(b.stellar));
+        return Buffer.compare(aKey, bKey);
+    });
+    let level = sorted.map((entry) => leafHash(entry.stellar, entry.amount));
+    const levels = [level];
+    while (level.length > 1) {
+        const next = [];
+        for (let i = 0; i < level.length; i += 2) {
+            const left = level[i];
+            const right = level[i + 1];
+            next.push(right === undefined ? left : hashSortedPair(left, right));
+        }
+        level = next;
+        levels.push(level);
+    }
+    return { root: level[0], leaves: levels[0], levels };
+}
+/**
+ * Extracts the bottom-up sorted-pair Merkle proof (sibling hashes) for a
+ * `(stellarPubkey, amount)` leaf from a tree built by {@link buildMerkleRoot}.
+ *
+ * Matches `contracts/vault/src/merkle.rs::verify_proof`: at each level where
+ * the node has a sibling, that sibling is appended; an odd promoted node adds
+ * no sibling at that level.
+ */
+function getMerkleProof(tree, stellarPubkey, amount) {
+    const target = leafHash(stellarPubkey, amount);
+    let idx = tree.leaves.findIndex((leaf) => leaf.equals(target));
+    if (idx === -1) {
+        throw new merkle_MerkleError(`leaf for (${stellarPubkey}, ${amount}) is not present in the Merkle tree`);
+    }
+    const proof = [];
+    for (let levelIdx = 0; levelIdx < tree.levels.length - 1; levelIdx++) {
+        const level = tree.levels[levelIdx];
+        const siblingIdx = idx % 2 === 0 ? idx + 1 : idx - 1;
+        if (siblingIdx < level.length) {
+            proof.push(level[siblingIdx]);
+        }
+        idx = Math.floor(idx / 2);
+    }
+    return proof;
+}
+/**
+ * Verifies a sorted-pair Merkle proof for `(stellarPubkey, amount)` against
+ * `root`, mirroring `contracts/vault/src/merkle.rs::verify_proof`.
+ */
+function verifyMerkleProof(stellarPubkey, amount, proof, root) {
+    let hash = leafHash(stellarPubkey, amount);
+    for (const sibling of proof) {
+        hash = hashSortedPair(hash, sibling);
+    }
+    return hash.equals(root);
+}
+
 ;// CONCATENATED MODULE: ./src/manifest.ts
+
+
 
 
 
@@ -104035,6 +104235,13 @@ class ManifestError extends Error {
         this.name = 'ManifestError';
     }
 }
+/**
+ * Manifest format version. Version 1 is the initial versioned distribution
+ * manifest format. Bump this integer when the manifest JSON shape or the
+ * meaning of any field changes in a way consumers must distinguish. New
+ * manifests written by buildManifest() always carry this version.
+ */
+const MANIFEST_FORMAT_VERSION = 1;
 function computePayouts(issuesByGithub, registry, poolAmount) {
     if (poolAmount <= 0n) {
         throw new ManifestError(`cycle_pool_amount must be a positive integer (stroops), got ${poolAmount}`);
@@ -104119,6 +104326,16 @@ function readLastManifestWindow(manifestDir) {
             cause: err,
         });
     }
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new ManifestError(`committed manifest '${path}' must be a JSON object`);
+    }
+    // Legacy manifests predate the version field. Keep the cycle-window audit
+    // trail readable for them, but never silently accept an unsupported version.
+    const version = parsed.version;
+    if (version !== undefined && version !== MANIFEST_FORMAT_VERSION) {
+        throw new ManifestError(`committed manifest '${path}' has unsupported version ${JSON.stringify(version)}; ` +
+            `expected ${MANIFEST_FORMAT_VERSION}`);
+    }
     const cycleId = parsed.cycleId;
     if (cycleId !== lastCycleId) {
         throw new ManifestError(`committed manifest '${path}' has cycleId=${cycleId}; filename and content disagree`);
@@ -104129,13 +104346,143 @@ function readLastManifestWindow(manifestDir) {
     }
     return { cycleId: lastCycleId, generatedAt };
 }
-function buildManifest(opts) {
+function manifestLabel(options) {
+    return options.source === undefined ? 'manifest' : `manifest '${options.source}'`;
+}
+function isRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+function isNonNegativeSafeInteger(value) {
+    return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+function isDecimalString(value) {
+    return typeof value === 'string' && /^\d+$/.test(value);
+}
+/**
+ * Validates a parsed manifest and its format version.
+ *
+ * Strict callers (such as verify:manifest) must reject a missing or unsupported
+ * version. Cycle-window discovery may opt into `allowLegacyUnversioned` so
+ * older committed manifests without `version` remain readable as v1.
+ */
+function validateManifest(raw, options = {}) {
+    const label = manifestLabel(options);
+    const fail = (message) => {
+        throw new ManifestError(`${label}: ${message}`);
+    };
+    if (!isRecord(raw))
+        fail('must be a JSON object');
+    const obj = raw;
+    let version;
+    if (obj.version === undefined) {
+        if (!options.allowLegacyUnversioned) {
+            fail(`missing required version field (expected ${MANIFEST_FORMAT_VERSION})`);
+        }
+        version = MANIFEST_FORMAT_VERSION;
+    }
+    else if (typeof obj.version !== 'number' ||
+        !Number.isSafeInteger(obj.version) ||
+        obj.version !== MANIFEST_FORMAT_VERSION) {
+        fail(`unsupported version ${JSON.stringify(obj.version)}; expected ${MANIFEST_FORMAT_VERSION}`);
+        version = MANIFEST_FORMAT_VERSION; // unreachable; keeps strict TS control flow happy
+    }
+    else {
+        version = obj.version;
+    }
+    if (!isNonNegativeSafeInteger(obj.cycleId)) {
+        fail('cycleId must be a non-negative integer');
+    }
+    if (typeof obj.generatedAt !== 'string' || Number.isNaN(Date.parse(obj.generatedAt))) {
+        fail('generatedAt must be a valid ISO 8601 timestamp');
+    }
+    if (!isDecimalString(obj.poolAmount) || BigInt(obj.poolAmount) <= 0n) {
+        fail('poolAmount must be a positive decimal string (stroops)');
+    }
+    if (!isNonNegativeSafeInteger(obj.totalIssuesClosed) || obj.totalIssuesClosed === 0) {
+        fail('totalIssuesClosed must be a positive integer');
+    }
+    if (!Array.isArray(obj.entries) || obj.entries.length === 0) {
+        fail('entries must be a non-empty array');
+    }
+    if (!isDecimalString(obj.dustRemainder)) {
+        fail('dustRemainder must be a non-negative decimal string (stroops)');
+    }
+    if (typeof obj.merkleRoot !== 'string' || !/^[0-9a-fA-F]{64}$/.test(obj.merkleRoot)) {
+        fail('merkleRoot must be exactly 64 hex characters');
+    }
+    const entries = obj.entries.map((entry, index) => {
+        if (!isRecord(entry))
+            fail(`entries[${index}] must be an object`);
+        const item = entry;
+        if (typeof item.github !== 'string' || item.github.length === 0) {
+            fail(`entries[${index}].github must be a non-empty string`);
+        }
+        if (typeof item.stellar !== 'string' || item.stellar.length === 0) {
+            fail(`entries[${index}].stellar must be a non-empty string`);
+        }
+        if (!isNonNegativeSafeInteger(item.issuesClosed) ||
+            item.issuesClosed === 0) {
+            fail(`entries[${index}].issuesClosed must be a positive integer`);
+        }
+        if (!isDecimalString(item.amount)) {
+            fail(`entries[${index}].amount must be a non-negative decimal string (stroops)`);
+        }
+        return {
+            github: item.github,
+            stellar: item.stellar,
+            issuesClosed: item.issuesClosed,
+            amount: item.amount,
+        };
+    });
     return {
+        version,
+        cycleId: obj.cycleId,
+        generatedAt: obj.generatedAt,
+        poolAmount: obj.poolAmount,
+        totalIssuesClosed: obj.totalIssuesClosed,
+        entries,
+        dustRemainder: obj.dustRemainder,
+        merkleRoot: obj.merkleRoot,
+    };
+}
+/**
+ * Validates a manifest and re-derives its Merkle root from the payout entries.
+ * Throws ManifestError when the manifest is malformed or the stored root does
+ * not match the re-derived root.
+ */
+function verifyManifest(raw, options = {}) {
+    const label = manifestLabel(options);
+    const manifest = validateManifest(raw, options);
+    let computedRoot;
+    try {
+        computedRoot = buildMerkleRoot(manifest.entries.map((entry) => ({ stellar: entry.stellar, amount: BigInt(entry.amount) }))).root.toString('hex');
+    }
+    catch (err) {
+        if (err instanceof MerkleError) {
+            throw new ManifestError(`${label}: cannot derive Merkle root: ${err.message}`, { cause: err });
+        }
+        throw err;
+    }
+    const storedRoot = manifest.merkleRoot.toLowerCase();
+    if (storedRoot !== computedRoot) {
+        throw new ManifestError(`${label}: merkleRoot mismatch: stored ${storedRoot}, re-derived ${computedRoot}`);
+    }
+    return { manifest, computedRoot };
+}
+function buildManifest(opts) {
+    const entries = opts.merkle === undefined
+        ? opts.entries
+        : opts.entries.map((entry) => ({
+            ...entry,
+            proof: getMerkleProof(opts.merkle, entry.stellar, BigInt(entry.amount)).map((sibling) => sibling.toString('hex')),
+        }));
+    return {
+        version: MANIFEST_FORMAT_VERSION,
         cycleId: opts.cycleId,
         generatedAt: opts.generatedAt ?? new Date().toISOString(),
         poolAmount: opts.poolAmount,
         totalIssuesClosed: opts.totalIssuesClosed,
-        entries: opts.entries,
+        entries,
         dustRemainder: opts.dustRemainder,
         merkleRoot: opts.merkleRoot,
     };
@@ -104223,113 +104570,6 @@ function writeManifestAtomically(manifestPath, manifest) {
             throw err;
         throw new ManifestError(`cannot write manifest '${manifestPath}' atomically: ${describeError(err)}`, { cause: err });
     }
-}
-
-// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/generated/sc-val.js + 4 modules
-var sc_val = __nccwpck_require__(8497);
-// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/generated/int128-parts.js
-var int128_parts = __nccwpck_require__(7013);
-// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/index.js
-var xdr = __nccwpck_require__(8940);
-// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/generated/public-key.js + 1 modules
-var public_key = __nccwpck_require__(2959);
-// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/generated/sc-address.js + 1 modules
-var sc_address = __nccwpck_require__(3309);
-;// CONCATENATED MODULE: ./src/merkle.ts
-
-
-/**
- * Merkle generation — must match splitstream-core's `merkle::leaf_hash` exactly.
- *
- * A leaf is
- *
- *   sha256( xdr_encode(ScVal(Address(stellar_pubkey))) || xdr_encode(ScVal(i128(amount))) )
- *
- * where both halves are the full ScVal XDR produced by soroban-sdk's `ToXdr`
- * trait (verified against the Rust SDK source: ToXdr serializes "to XDR in its
- * ScVal form", i.e. with the ScVal union discriminant):
- *
- *   - Address:   u32(SCV_ADDRESS=18) || u32(SC_ADDRESS_TYPE_ACCOUNT=0) || 32-byte ed25519
- *   - i128:      u32(SCV_I128=10) || int64 hi || uint64 lo   (two's complement, 128-bit)
- *
- * We do NOT use any Merkle library's default leaf hashing (e.g.
- * merkletreejs's double-sha256 of raw buffers) — the leaf bytes are produced
- * here, from the contract's exact XDR layout, and pinned by the cross-language
- * golden fixture in test/fixtures/merkle.golden.json.
- *
- * Tree construction: sorted-pair Merkle tree. At each level, children are
- * paired left-to-right and concatenated in ascending byte order before
- * hashing; an odd node is promoted to the next level unchanged. This must match
- * the verification algorithm in the contract's merkle.rs.
- */
-class MerkleError extends Error {
-    constructor(message, options) {
-        super(message, options);
-        this.name = 'MerkleError';
-    }
-}
-const I128_MIN = -(2n ** 127n);
-const I128_MAX = 2n ** 127n - 1n;
-/** ScVal encoding of a signed 128-bit amount (stroops), byte-identical to soroban-sdk's `i128.to_xdr()`. */
-function scvI128(amount) {
-    if (amount < I128_MIN || amount > I128_MAX) {
-        throw new MerkleError(`amount out of i128 range: ${amount}`);
-    }
-    const hi = BigInt.asIntN(64, amount >> 64n);
-    const lo = amount & 0xffffffffffffffffn;
-    return sc_val/* ScVal */.wq.scvI128(new int128_parts/* Int128Parts */.p({ hi: xdr/* Int64 */.CGN(hi), lo: xdr/* Uint64 */.Rf3(lo) }));
-}
-/** ScVal encoding of an ed25519 address, byte-identical to soroban-sdk's `Address.to_xdr()`. */
-function addressScVal(stellarPubkey) {
-    if (!strkey/* StrKey */.L8.isValidEd25519PublicKey(stellarPubkey)) {
-        throw new MerkleError(`invalid stellar public key: '${stellarPubkey}'`);
-    }
-    const pkBytes = strkey/* StrKey */.L8.decodeEd25519PublicKey(stellarPubkey);
-    const publicKey = public_key/* PublicKey */.J.publicKeyTypeEd25519(pkBytes);
-    const scAddress = sc_address/* ScAddress */.lu.scAddressTypeAccount(publicKey);
-    return sc_val/* ScVal */.wq.scvAddress(scAddress);
-}
-/** The 64-byte pre-image (Address XDR || i128 XDR) hashed into a leaf. */
-function leafPayload(stellarPubkey, amount) {
-    return Buffer.concat([addressScVal(stellarPubkey).toXDR(), scvI128(amount).toXDR()]);
-}
-/** sha256 of the leaf pre-image — the value compared against splitstream-core's `merkle::leaf_hash`. */
-function leafHash(stellarPubkey, amount) {
-    return (0,external_node_crypto_.createHash)('sha256').update(leafPayload(stellarPubkey, amount)).digest();
-}
-function hashSortedPair(a, b) {
-    const [lo, hi] = Buffer.compare(a, b) <= 0 ? [a, b] : [b, a];
-    return (0,external_node_crypto_.createHash)('sha256').update(Buffer.concat([lo, hi])).digest();
-}
-/**
- * Builds the sorted-pair Merkle tree over the payout leaves.
- *
- * Leaf order is deterministic: ascending stellar pubkey bytes. The manifest
- * entries may be in any order; the tree pins the order itself, so the root is
- * reproducible from the manifest alone.
- */
-function buildMerkleRoot(entries) {
-    if (entries.length === 0) {
-        throw new MerkleError('cannot build a Merkle tree from zero leaves');
-    }
-    const sorted = [...entries].sort((a, b) => {
-        const aKey = Buffer.from(strkey/* StrKey */.L8.decodeEd25519PublicKey(a.stellar));
-        const bKey = Buffer.from(strkey/* StrKey */.L8.decodeEd25519PublicKey(b.stellar));
-        return Buffer.compare(aKey, bKey);
-    });
-    let level = sorted.map((entry) => leafHash(entry.stellar, entry.amount));
-    const levels = [level];
-    while (level.length > 1) {
-        const next = [];
-        for (let i = 0; i < level.length; i += 2) {
-            const left = level[i];
-            const right = level[i + 1];
-            next.push(right === undefined ? left : hashSortedPair(left, right));
-        }
-        level = next;
-        levels.push(level);
-    }
-    return { root: level[0], leaves: levels[0], levels };
 }
 
 // EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/numbers/index.js
@@ -104553,6 +104793,29 @@ async function ledgerCloseTime(server, ledgerSeq) {
     return new Date(ledgerCloseTimeSeconds(ledger.ledgerCloseTime) * 1000).toISOString();
 }
 /**
+ * Formats the Soroban simulation CPU and read/write footprint from a prepared
+ * transaction, or returns `null` when the envelope carries no Soroban data.
+ */
+function formatSimulationFootprint(tx) {
+    const envelope = tx.toEnvelope();
+    if (envelope.type !== 'envelopeTypeTx')
+        return null;
+    const ext = envelope.v1.tx.ext;
+    if (ext.type !== 'sorobanData')
+        return null;
+    const { footprint, instructions, diskReadBytes, writeBytes } = ext.sorobanData.resources;
+    return (`cpu=${instructions} instructions, ` +
+        `read_only=${footprint.readOnly.length} key(s), ` +
+        `read_write=${footprint.readWrite.length} key(s), ` +
+        `read_bytes=${diskReadBytes}, write_bytes=${writeBytes}`);
+}
+function assertTransactionSource(tx, expectedSource) {
+    if (tx.source !== expectedSource) {
+        throw new RelayError(`transaction source mismatch: built transaction source is ${tx.source}, ` +
+            `expected oracle account ${expectedSource}; refusing to sign`);
+    }
+}
+/**
  * Builds, signs, submits and confirms `post_cycle_root(cycle_id, root, total_amount)`.
  *
  * The oracle keypair comes from the `ORACLE_SECRET_KEY` secret (loaded by the
@@ -104590,6 +104853,7 @@ async function relayCycleRoot(opts) {
         .addOperation(vault.call('post_cycle_root', scvU64(cycleId), (0,scval/* nativeToScVal */.o5)(root), scvI128(totalAmount)))
         .setTimeout(transaction_builder/* TimeoutInfinite */.KU)
         .build();
+    assertTransactionSource(tx, actualOracle);
     let prepared;
     try {
         prepared = await server.prepareTransaction(tx);
@@ -104597,6 +104861,11 @@ async function relayCycleRoot(opts) {
     catch (err) {
         throw new RelayError(`prepareTransaction for post_cycle_root failed: ${describeRelayError(err)}`, { cause: err });
     }
+    const footprintSummary = formatSimulationFootprint(prepared);
+    if (footprintSummary !== null) {
+        info(`post_cycle_root simulation footprint: ${footprintSummary}`);
+    }
+    assertTransactionSource(prepared, actualOracle);
     prepared.sign(keypair);
     const feeBump = opts.feeBumpKeypair;
     const toSubmit = feeBump === undefined ? prepared : new fee_bump_transaction/* FeeBumpTransaction */.P(prepared.toEnvelope(), networkPassphrase);
@@ -104628,7 +104897,8 @@ async function relayCycleRoot(opts) {
     // A SUCCESS status only proves the call executed. Read the cycle back and
     // compare the stored root/amount before reporting the relay as complete —
     // this is what makes "relayed" mean "the chain agrees with the manifest".
-    const onChain = await verifyPostedCycle({
+    const verify = opts.verifyPostedCycle ?? verifyPostedCycle;
+    const onChain = await verify({
         server,
         vault,
         sourcePubkey: keypair.publicKey(),
@@ -104747,14 +105017,49 @@ function snippetOf(line) {
     const trimmed = line.trim();
     return trimmed.length > 160 ? `${trimmed.slice(0, 157)}...` : trimmed;
 }
-/** Scans one text payload and returns every rule match. */
-function scanText(file, content) {
+/**
+ * Scans one text payload and returns every rule match.
+ *
+ * Matching is bounded (see ScanOptions): each line is truncated to
+ * `maxLineLength` before the rules run, and a per-file deadline is checked
+ * between lines. Hitting either bound produces a low-severity finding
+ * (`scan-limit` / `scan-timeout`) so unscanned content is reported, never
+ * silently treated as clean.
+ */
+function scanText(file, content, options = {}) {
+    const maxLineLength = options.maxLineLength ?? 10_000;
+    const maxScanMs = options.maxScanMsPerFile ?? 1_000;
+    const now = options.now ?? Date.now;
+    const deadline = now() + maxScanMs;
     const findings = [];
     const lines = content.split(/\r?\n/);
     for (let i = 0; i < lines.length; i++) {
-        const line = lines[i];
-        if (line.length === 0)
+        const rawLine = lines[i];
+        if (rawLine.length === 0)
             continue;
+        if (now() > deadline) {
+            findings.push({
+                file,
+                line: i + 1,
+                rule: 'scan-timeout',
+                severity: 'low',
+                message: `Per-file scan budget of ${maxScanMs}ms exceeded; remaining lines not scanned`,
+                snippet: snippetOf(rawLine),
+            });
+            break;
+        }
+        let line = rawLine;
+        if (rawLine.length > maxLineLength) {
+            line = rawLine.slice(0, maxLineLength);
+            findings.push({
+                file,
+                line: i + 1,
+                rule: 'scan-limit',
+                severity: 'low',
+                message: `Line exceeds ${maxLineLength} chars; only the first ${maxLineLength} were scanned`,
+                snippet: snippetOf(rawLine),
+            });
+        }
         for (const rule of SCAN_RULES) {
             rule.pattern.lastIndex = 0;
             if (!rule.pattern.test(line))
@@ -104803,7 +105108,7 @@ function scanDirectory(rootDir, options = {}) {
             const content = (0,external_node_fs_namespaceObject.readFileSync)(full, 'utf8');
             if (content.includes('\u0000'))
                 continue; // binary
-            findings.push(...scanText(rel.split('\\').join('/'), content));
+            findings.push(...scanText(rel.split('\\').join('/'), content, options));
         }
     };
     walk(rootDir);
@@ -104814,6 +105119,32 @@ function isBlocking(finding) {
 }
 function formatFinding(finding) {
     return `${finding.file}:${finding.line} [${finding.severity}] ${finding.rule}: ${finding.message}`;
+}
+/** Escapes a value for safe inclusion in a markdown table cell. */
+function escapeTableCell(value) {
+    return value.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+}
+/**
+ * Renders findings as a short markdown table for the Action job summary
+ * (`core.summary`), so reviewers see them on the run page. Rows are capped;
+ * any overflow is reported as a count, never silently dropped.
+ */
+function renderFindingsSummaryMarkdown(findings, maxRows = 50) {
+    const lines = ['## Malware scan findings', ''];
+    if (findings.length === 0) {
+        lines.push('No findings.');
+        return lines.join('\n');
+    }
+    const blocking = findings.filter(isBlocking).length;
+    lines.push(`${findings.length} finding(s), ${blocking} blocking (high/critical).`, '', '| File | Line | Severity | Rule | Message |', '| --- | ---: | --- | --- | --- |');
+    for (const finding of findings.slice(0, maxRows)) {
+        lines.push(`| ${escapeTableCell(finding.file)} | ${finding.line} | ${finding.severity} | ` +
+            `${escapeTableCell(finding.rule)} | ${escapeTableCell(finding.message)} |`);
+    }
+    if (findings.length > maxRows) {
+        lines.push('', `…and ${findings.length - maxRows} more finding(s) not shown.`);
+    }
+    return lines.join('\n');
 }
 
 ;// CONCATENATED MODULE: ./src/index.ts
@@ -104886,6 +105217,11 @@ async function main() {
     const cycleIdInput = getInput('cycle_id');
     const sinceInput = getInput('since');
     const malwareScan = getInput('malware_scan').trim() !== 'false';
+    const excludeAuthorsInput = getInput('exclude_authors');
+    const excludedAuthors = excludeAuthorsInput
+        .split(',')
+        .map((handle) => handle.trim())
+        .filter((handle) => handle !== '');
     const githubToken = (external_node_process_default()).env.GITHUB_TOKEN;
     if (githubToken === undefined || githubToken === '') {
         throw new ActionError('GITHUB_TOKEN environment variable is required');
@@ -104905,6 +105241,9 @@ async function main() {
                 core_warning(line);
         }
         const blocking = findings.filter(isBlocking);
+        if ((external_node_process_default()).env.GITHUB_STEP_SUMMARY) {
+            await summary.addRaw(renderFindingsSummaryMarkdown(findings), true).write();
+        }
         if (blocking.length > 0) {
             throw new ActionError(`malware scan failed with ${blocking.length} high/critical finding(s); ` +
                 `fix them or set malware_scan=false to bypass`);
@@ -104995,7 +105334,12 @@ async function main() {
     for (const warning of warnings)
         core_warning(warning);
     info(`ingested ${mergedPrCount} merged PR(s) in window; ${contributions.length} (PR, issue) contribution(s) with closing references`);
-    const { countsByGithub, unregistered } = countIssuesByContributor(contributions, registry);
+    const { countsByGithub, unregistered, excluded } = countIssuesByContributor(contributions, registry, { excludedAuthors });
+    if (excluded.length > 0) {
+        info(`excluded PR authors (via exclude_authors): ${excluded
+            .map((entry) => `${entry.github}=${entry.issues}`)
+            .join(', ')}`);
+    }
     if (unregistered.length > 0) {
         core_warning(`unregistered PR authors are NOT paid this cycle; add them to ${configPath} before the next cycle:`);
         for (const entry of unregistered) {
@@ -105005,7 +105349,7 @@ async function main() {
     info(`issues counted: ${[...countsByGithub.entries()].map(([g, c]) => `${g}=${c}`).join(', ') || '(none)'}`);
     // --- payouts + manifest + merkle ---
     const payouts = computePayouts(countsByGithub, registry, poolAmount);
-    const merkle = buildMerkleRoot(payouts.entries.map((entry) => ({ stellar: entry.stellar, amount: BigInt(entry.amount) })));
+    const merkle = merkle_buildMerkleRoot(payouts.entries.map((entry) => ({ stellar: entry.stellar, amount: BigInt(entry.amount) })));
     const merkleRootHex = merkle.root.toString('hex');
     const manifest = buildManifest({
         cycleId,
@@ -105014,6 +105358,7 @@ async function main() {
         entries: payouts.entries,
         dustRemainder: payouts.dustRemainder,
         merkleRoot: merkleRootHex,
+        merkle,
     });
     const manifestPath = (0,external_node_path_namespaceObject.join)(manifestDir, dryRun ? `cycle-${cycleId}.dry-run.json` : `cycle-${cycleId}.json`);
     writeManifestAtomically(manifestPath, manifest);
