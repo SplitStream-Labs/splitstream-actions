@@ -2,21 +2,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import process from 'node:process';
 import {
   Account,
-  Contract,
-  Keypair,
-  nativeToScVal,
-  rpc,
-  scValToBigInt,
-  Transaction,
-  xdr,
-} from '@stellar/stellar-sdk';
-import {
-  Account,
   BASE_FEE,
   Contract,
   Keypair,
   nativeToScVal,
   rpc,
+  scValToBigInt,
   SorobanDataBuilder,
   TimeoutInfinite,
   Transaction,
