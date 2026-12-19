@@ -11,7 +11,7 @@ import {
   networkPassphrase,
 } from './registry.js';
 import { ingestCycle } from './ingest.js';
-import { countIssuesByContributor } from './counts.js';
+import { countIssuesByContributor, serializeUnregisteredContributors } from './counts.js';
 import { buildManifest, computePayouts, readLastManifestWindow } from './manifest.js';
 import { buildMerkleRoot } from './merkle.js';
 import { queryCycleInfo, relayCycleRoot } from './relay.js';
@@ -231,6 +231,12 @@ async function main(): Promise<void> {
     `issues counted: ${[...countsByGithub.entries()].map(([g, c]) => `${g}=${c}`).join(', ') || '(none)'}`,
   );
 
+  // Structured output for tooling and summaries: sorted, deduplicated list of
+  // PR authors who closed issues but are not in the registry. Always set — an
+  // empty array when every author is registered — alongside the warning logs
+  // emitted above.
+  core.setOutput('unregistered_contributors', serializeUnregisteredContributors(unregistered));
+
   // --- payouts + manifest + merkle ---
   const payouts = computePayouts(countsByGithub, registry, poolAmount);
   const merkle = buildMerkleRoot(
@@ -286,14 +292,29 @@ async function main(): Promise<void> {
   core.info(
     `relayed merkle root on-chain: tx=${relayResult.hash} status=${relayResult.status} ledger=${relayResult.ledger}`,
   );
-  await core.summary
+  const summary = core.summary
     .addHeading('Cycle closed on-chain')
     .addTable([
       ['cycle', 'tx hash', 'status', 'ledger'],
       [String(cycleId), relayResult.hash, relayResult.status, String(relayResult.ledger)],
     ])
-    .addRaw(`Merkle root: \`${merkleRootHex}\` — manifest: \`${manifestPath}\``)
-    .write();
+    .addRaw(`Merkle root: \`${merkleRootHex}\` — manifest: \`${manifestPath}\``);
+
+  if (unregistered.length > 0) {
+    summary
+      .addHeading('Unregistered PR authors (not paid)')
+      .addTable([
+        ['github', 'issues closed', 'repos'],
+        ...unregistered.map((entry) => [
+          entry.github,
+          String(entry.issues),
+          entry.repos.join(', '),
+        ]),
+      ])
+      .addRaw('Add them to the registry before the next cycle to be paid.');
+  }
+
+  await summary.write();
 }
 
 async function run(): Promise<void> {

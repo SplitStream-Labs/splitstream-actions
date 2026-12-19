@@ -88101,7 +88101,7 @@ const _summary = new Summary();
  * @deprecated use `core.summary`
  */
 const markdownSummary = (/* unused pure expression or super */ null && (_summary));
-const summary = _summary;
+const summary_summary = _summary;
 //# sourceMappingURL=summary.js.map
 ;// CONCATENATED MODULE: ./node_modules/@actions/core/lib/path-utils.js
 
@@ -103994,8 +103994,17 @@ async function findMergedPullRequests(octokit, repos, sinceIso) {
             });
         }
     }
-    // Deterministic order regardless of API paging order: oldest merge first.
-    prs.sort((a, b) => Date.parse(a.mergedAt) - Date.parse(b.mergedAt) || a.number - b.number);
+    // Deterministic merged-time order: cycle-level dedup credits the first
+    // merged PR that closed an issue, so cross-repo iteration order must not
+    // decide attribution. Tie-break on owner/repo/number for stability.
+    prs.sort((a, b) => {
+        const byTime = Date.parse(a.mergedAt) - Date.parse(b.mergedAt);
+        if (byTime !== 0)
+            return byTime;
+        const ka = `${a.owner}/${a.repo}#${a.number}`;
+        const kb = `${b.owner}/${b.repo}#${b.number}`;
+        return ka < kb ? -1 : ka > kb ? 1 : 0;
+    });
     return { prs, warnings };
 }
 async function ingestCycle(octokit, repos, sinceIso) {
@@ -104019,10 +104028,20 @@ async function ingestCycle(octokit, repos, sinceIso) {
 
 ;// CONCATENATED MODULE: ./src/counts.ts
 
+/** Serialized `unregistered_contributors` action output (deterministic JSON array). */
+function serializeUnregisteredContributors(unregistered) {
+    return JSON.stringify(unregistered);
+}
 function normalizeHandle(handle) {
     return handle.trim().replace(/^@/, '').toLowerCase();
 }
 function countIssuesByContributor(contributions, registry, options = {}) {
+    // Grouped by lowercased GitHub login so mixed-case spellings of one handle
+    // aggregate into one contributor instead of splitting into separate entries.
+    const buckets = new Map();
+    // Issues already counted this cycle, regardless of author — a close-reopen-
+    // re-close sequence adds nothing beyond the first close.
+    const seenIssues = new Set();
     const excludedHandles = new Set();
     if (options.excludedAuthors !== undefined) {
         for (const raw of options.excludedAuthors) {
@@ -104031,35 +104050,69 @@ function countIssuesByContributor(contributions, registry, options = {}) {
                 excludedHandles.add(normalized);
         }
     }
-    const totals = new Map();
     for (const contribution of contributions) {
         // Distinctness is per (owner, repo, issueNumber) — issue numbers are only
         // unique within a repo.
         const issueKey = `${contribution.owner}/${contribution.repo}#${contribution.issueNumber}`;
-        const entry = totals.get(contribution.prAuthor) ?? {
-            issues: new Set(),
-            repos: new Set(),
-        };
-        entry.issues.add(issueKey);
-        entry.repos.add(`${contribution.owner}/${contribution.repo}`);
-        totals.set(contribution.prAuthor, entry);
+        if (seenIssues.has(issueKey))
+            continue; // already counted this cycle (incl. reopen/re-close)
+        seenIssues.add(issueKey);
+        const loginKey = contribution.prAuthor.toLowerCase();
+        const repoKey = `${contribution.owner}/${contribution.repo}`;
+        const existing = buckets.get(loginKey);
+        if (existing !== undefined) {
+            existing.issues.add(issueKey);
+            existing.repos.add(repoKey);
+            continue;
+        }
+        const contributor = findContributor(registry, contribution.prAuthor);
+        buckets.set(loginKey, {
+            display: contributor?.github ?? contribution.prAuthor,
+            registered: contributor !== undefined,
+            issues: new Set([issueKey]),
+            repos: new Set([repoKey]),
+        });
     }
     const countsByGithub = new Map();
     const unregistered = [];
     const excluded = [];
-    for (const [handle, { issues, repos }] of totals) {
-        if (excludedHandles.has(normalizeHandle(handle))) {
-            excluded.push({ github: handle, issues: issues.size, repos: [...repos] });
+    for (const bucket of buckets.values()) {
+        const repos = [...bucket.repos].sort();
+        if (excludedHandles.has(normalizeHandle(bucket.display))) {
+            excluded.push({
+                github: bucket.display,
+                issues: bucket.issues.size,
+                repos,
+            });
             continue;
         }
-        const contributor = findContributor(registry, handle);
-        if (contributor === undefined) {
-            unregistered.push({ github: handle, issues: issues.size, repos: [...repos] });
+        if (!bucket.registered) {
+            unregistered.push({
+                github: bucket.display,
+                issues: bucket.issues.size,
+                repos,
+            });
             continue;
         }
-        const current = countsByGithub.get(contributor.github) ?? 0;
-        countsByGithub.set(contributor.github, current + issues.size);
+        countsByGithub.set(bucket.display, bucket.issues.size);
     }
+    // Deterministic output for tooling and summaries: unregistered authors are
+    // deduplicated (one entry per case-insensitive login) and sorted by handle;
+    // each entry's repos are sorted. Display casing is not lowercased/mutated.
+    unregistered.sort((a, b) => {
+        const la = a.github.toLowerCase();
+        const lb = b.github.toLowerCase();
+        if (la !== lb)
+            return la < lb ? -1 : 1;
+        return a.github < b.github ? -1 : a.github > b.github ? 1 : 0;
+    });
+    excluded.sort((a, b) => {
+        const la = normalizeHandle(a.github);
+        const lb = normalizeHandle(b.github);
+        if (la !== lb)
+            return la < lb ? -1 : 1;
+        return a.github < b.github ? -1 : a.github > b.github ? 1 : 0;
+    });
     return { countsByGithub, unregistered, excluded };
 }
 
@@ -105158,7 +105211,7 @@ async function main() {
         }
         const blocking = findings.filter(isBlocking);
         if ((external_node_process_default()).env.GITHUB_STEP_SUMMARY) {
-            await summary.addRaw(renderFindingsSummaryMarkdown(findings), true).write();
+            await summary_summary.addRaw(renderFindingsSummaryMarkdown(findings), true).write();
         }
         if (blocking.length > 0) {
             throw new ActionError(`malware scan failed with ${blocking.length} high/critical finding(s); ` +
@@ -105254,6 +105307,11 @@ async function main() {
         }
     }
     info(`issues counted: ${[...countsByGithub.entries()].map(([g, c]) => `${g}=${c}`).join(', ') || '(none)'}`);
+    // Structured output for tooling and summaries: sorted, deduplicated list of
+    // PR authors who closed issues but are not in the registry. Always set — an
+    // empty array when every author is registered — alongside the warning logs
+    // emitted above.
+    setOutput('unregistered_contributors', serializeUnregisteredContributors(unregistered));
     // --- payouts + manifest + merkle ---
     const payouts = computePayouts(countsByGithub, registry, poolAmount);
     const merkle = merkle_buildMerkleRoot(payouts.entries.map((entry) => ({ stellar: entry.stellar, amount: BigInt(entry.amount) })));
@@ -105299,14 +105357,27 @@ async function main() {
         feeBumpKeypair,
     });
     info(`relayed merkle root on-chain: tx=${relayResult.hash} status=${relayResult.status} ledger=${relayResult.ledger}`);
-    await summary
+    const summary = summary_summary
         .addHeading('Cycle closed on-chain')
         .addTable([
         ['cycle', 'tx hash', 'status', 'ledger'],
         [String(cycleId), relayResult.hash, relayResult.status, String(relayResult.ledger)],
     ])
-        .addRaw(`Merkle root: \`${merkleRootHex}\` — manifest: \`${manifestPath}\``)
-        .write();
+        .addRaw(`Merkle root: \`${merkleRootHex}\` — manifest: \`${manifestPath}\``);
+    if (unregistered.length > 0) {
+        summary
+            .addHeading('Unregistered PR authors (not paid)')
+            .addTable([
+            ['github', 'issues closed', 'repos'],
+            ...unregistered.map((entry) => [
+                entry.github,
+                String(entry.issues),
+                entry.repos.join(', '),
+            ]),
+        ])
+            .addRaw('Add them to the registry before the next cycle to be paid.');
+    }
+    await summary.write();
 }
 async function run() {
     try {
