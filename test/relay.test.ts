@@ -39,6 +39,7 @@ const {
   createRelayContext,
   createRelayContextForRun,
   queryCycleInfo,
+  RelayError,
   relayCycleRoot,
   resolveRpcUrl,
 } = await import('../src/relay.js');
@@ -244,5 +245,34 @@ describe('relay simulation error handling (unit)', () => {
     const info = await queryCycleInfo(...args(server));
     expect(info).not.toBeNull();
     expect(info?.totalAmount).toBe(5000n);
+  });
+});
+
+describe('relay account lookup error handling (unit)', () => {
+  it('throws a clear RelayError when getAccount fails on queryCycleInfo', async () => {
+    const rpcFailure = new Error('account not found');
+    const simulateTransaction = vi.fn();
+    const sourcePubkey = Keypair.random().publicKey();
+    const server = {
+      getAccount: vi.fn(async () => {
+        throw rpcFailure;
+      }),
+      simulateTransaction,
+    } as unknown as rpc.Server;
+
+    const query = queryCycleInfo(
+      server,
+      new Contract(VAULT_CONTRACT),
+      sourcePubkey,
+      networkPassphrase('testnet'),
+      1,
+    );
+
+    await expect(query).rejects.toThrow(RelayError);
+    await expect(query).rejects.toThrow(
+      `cannot load relay account ${sourcePubkey} from Soroban RPC: account not found`,
+    );
+    await expect(query).rejects.toMatchObject({ name: 'RelayError', cause: rpcFailure });
+    expect(simulateTransaction).not.toHaveBeenCalled();
   });
 });
