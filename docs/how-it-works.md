@@ -5,7 +5,8 @@ One workflow run closes one cycle. Everything below happens inside
 
 0. **Malware scan**. Unless `malware_scan=false`, `scanDirectory()`
    (`src/scanner.ts`) walks the checked-out repo and flags leaked keys,
-   download-and-run shell lines, reverse shells, cryptominers, obfuscated
+   unpinned third-party workflow actions, download-and-run and base64 shell
+   lines, Rust build script download-and-exec patterns, reverse shells, cryptominers, obfuscated
    `eval`, remote code loading, and Unicode bidi-control characters. High and
    critical findings are errors and fail the run before anything is computed;
    low and medium findings are warnings. A markdown table of findings is

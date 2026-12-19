@@ -28240,6 +28240,24 @@ const SCAN_RULES = [
         pattern: /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/,
     },
     {
+        id: 'stripe-api-key',
+        severity: 'high',
+        message: 'Hardcoded Stripe API key',
+        pattern: /\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}\b/,
+    },
+    {
+        id: 'twilio-api-key',
+        severity: 'high',
+        message: 'Hardcoded Twilio API key or account SID',
+        pattern: /\b(?:AC|SK)[0-9a-fA-F]{32}\b/,
+    },
+    {
+        id: 'sendgrid-api-key',
+        severity: 'high',
+        message: 'Hardcoded SendGrid API key',
+        pattern: /\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}\b/,
+    },
+    {
         id: 'obfuscated-eval',
         severity: 'high',
         message: 'eval() over decoded or unescaped input',
@@ -28261,7 +28279,13 @@ const SCAN_RULES = [
         id: 'base64-to-shell',
         severity: 'high',
         message: 'Base64-decoded payload piped to a shell',
-        pattern: /\bbase64\s+(?:-d|--decode)[^\n|]*\|\s*(?:sh|bash|zsh)\b/,
+        pattern: /\b(?:base64\s+(?:-d|-D|--decode)|openssl\s+base64\s+-d)[^\n|]*\|\s*(?:sudo\s+)?(?:sh|bash|zsh)\b/,
+    },
+    {
+        id: 'unpinned-action',
+        severity: 'high',
+        message: 'Third-party GitHub Action is not pinned to a full commit SHA',
+        pattern: /^\s*(?:-\s*)?uses\s*:\s*(?!\.\/|docker:\/\/)[^\s#]+@[^\s#]+/,
     },
     {
         id: 'reverse-shell',
@@ -28314,6 +28338,11 @@ function scanText(file, content, options = {}) {
     const deadline = now() + maxScanMs;
     const findings = [];
     const lines = content.split(/\r?\n/);
+    const normalizedFile = file.split('\\').join('/').toLowerCase();
+    const isWorkflow = normalizedFile.includes('.github/workflows/') ||
+        normalizedFile.endsWith('.yml') ||
+        normalizedFile.endsWith('.yaml');
+    const isBuildRs = normalizedFile.endsWith('/build.rs') || normalizedFile === 'build.rs';
     for (let i = 0; i < lines.length; i++) {
         const rawLine = lines[i];
         if (rawLine.length === 0)
@@ -28342,9 +28371,16 @@ function scanText(file, content, options = {}) {
             });
         }
         for (const rule of SCAN_RULES) {
+            if (rule.id === 'unpinned-action' && !isWorkflow)
+                continue;
             rule.pattern.lastIndex = 0;
             if (!rule.pattern.test(line))
                 continue;
+            if (rule.id === 'unpinned-action') {
+                const pinnedSha = line.match(/@\s*([0-9a-fA-F]{40})(?:\s|$|#)/);
+                if (pinnedSha)
+                    continue;
+            }
             findings.push({
                 file,
                 line: i + 1,
@@ -28352,6 +28388,20 @@ function scanText(file, content, options = {}) {
                 severity: rule.severity,
                 message: rule.message,
                 snippet: snippetOf(line),
+            });
+        }
+    }
+    if (isBuildRs) {
+        const downloadsRemoteContent = /(?:curl\b|wget\b|https?:\/\/|reqwest\b|ureq\b)/i.test(content);
+        const executesProcess = /(?:Command::new\b|std::process::Command\b|\.status\s*\(|\.output\s*\(|\.spawn\s*\(|\bbash\b|\bsh\b)/i.test(content);
+        if (downloadsRemoteContent && executesProcess) {
+            findings.push({
+                file,
+                line: lines.findIndex((line) => /(?:curl\b|wget\b|https?:\/\/|reqwest\b|ureq\b)/i.test(line)) + 1,
+                rule: 'buildrs-download-execute',
+                severity: 'critical',
+                message: 'Rust build script downloads and executes remote content',
+                snippet: snippetOf(lines.find((line) => /(?:curl\b|wget\b|https?:\/\/|reqwest\b|ureq\b)/i.test(line)) ?? 'build.rs'),
             });
         }
     }
