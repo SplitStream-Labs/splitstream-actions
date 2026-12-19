@@ -138,6 +138,9 @@ GITHUB_TOKEN / ORACLE_SECRET ┘                                                
 3. **Ingest** — for every repo in the registry, crawls merged PRs inside the
    window and matches GitHub closing keywords in PR bodies. Issue numbers are
    always resolved as owner/repo/issueNumber — numbers are only unique per repo.
+   A PR whose `updated_at` is later than `merged_at` has that timestamp recorded
+   as `bodyEditedAt` and produces a warning, because a post-merge body edit could
+   have added closing keywords and changed payout math.
 4. **Payouts** — the
    [count-based payout rule](#the-count-based-payout-rule) is applied per
    contributor. The leaf format is unchanged by that formula: the contract only
@@ -171,7 +174,7 @@ cycle, and payouts only to contributors who can prove their
 
 | Function | Auth | What it does |
 |---|---|---|
-| `initialize(admin, oracle, token)` | admin | One-time wiring of the dispute authority, the CI relay key and the token. |
+| `initialize(admin, oracle, token)` | admin | One-time wiring of the dispute authority, the CI relay key and a SEP-41 token contract; initialization rejects addresses that do not expose the token interface. |
 | `deposit(from, amount)` | `from` | Pulls pooled funds into the vault. |
 | `post_cycle_root(cycle_id, root, total_amount)` | oracle | The exact call `src/relay.ts` submits. Rejects re-posts and non-increasing cycle ids. |
 | `challenge_and_replace_root(cycle_id, new_root, new_total)` | admin | One correction during the 24h dispute window, before any claim. |

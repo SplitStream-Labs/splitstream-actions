@@ -36,6 +36,15 @@ export interface MergedPullRequest {
   author: string;
   mergedAt: string; // ISO 8601
   body: string | null;
+  /** GitHub's `updated_at` for the PR, when present (ISO 8601). */
+  updatedAt: string | null;
+  /**
+   * Timestamp of a post-merge PR update, or null when none was observed.
+   * GitHub's REST API exposes no separate body-edit timestamp, so an
+   * `updated_at` later than `mergedAt` is recorded here and warned about as a
+   * possible post-merge body edit that changed closing references.
+   */
+  bodyEditedAt: string | null;
 }
 
 /** One (PR, closing issue) pair that survived ingestion. */
@@ -151,6 +160,26 @@ export async function findMergedPullRequests(
         warnings.push(`PR #${pr.number} in ${owner}/${repo} has no author; skipped`);
         continue;
       }
+
+      const updatedAt = pr.updated_at ?? null;
+      let bodyEditedAt: string | null = null;
+      if (updatedAt !== null) {
+        const updatedAtMs = Date.parse(updatedAt);
+        if (Number.isNaN(updatedAtMs)) {
+          warnings.push(
+            `PR #${pr.number} in ${owner}/${repo} has an unparseable updated_at '${updatedAt}'; ` +
+              `post-merge edit detection skipped`,
+          );
+        } else if (updatedAtMs > mergedAtMs) {
+          bodyEditedAt = updatedAt;
+          warnings.push(
+            `PR #${pr.number} in ${owner}/${repo} was updated after merge at ${updatedAt} ` +
+              `(merged_at ${pr.merged_at}); its body may have been edited post-merge and changed ` +
+              `closing references — verify before payout`,
+          );
+        }
+      }
+
       prs.push({
         owner,
         repo,
@@ -159,6 +188,8 @@ export async function findMergedPullRequests(
         author,
         mergedAt: pr.merged_at,
         body: pr.body ?? null,
+        updatedAt,
+        bodyEditedAt,
       });
     }
   }
