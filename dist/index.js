@@ -104599,12 +104599,12 @@ function buildManifest(opts) {
 var numbers = __nccwpck_require__(8370);
 // EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/transaction_builder.js + 2 modules
 var transaction_builder = __nccwpck_require__(2931);
-// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/scval.js + 1 modules
-var scval = __nccwpck_require__(6519);
 // EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/fee_bump_transaction.js
 var fee_bump_transaction = __nccwpck_require__(7221);
 // EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/rpc/api.js
 var api = __nccwpck_require__(2361);
+// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/scval.js + 1 modules
+var scval = __nccwpck_require__(6519);
 ;// CONCATENATED MODULE: ./src/relay.ts
 
 
@@ -104623,6 +104623,10 @@ var api = __nccwpck_require__(2361);
  *     shape ever differs — this is the one place to look.
  *
  *   post_cycle_root(cycle_id: u64, root: Bytes(32), total_amount: i128)
+ *
+ * `simulateCycleRoot` is the dry-run counterpart of `relayCycleRoot`: it runs
+ * the same checks and builds the same `post_cycle_root` transaction, but only
+ * simulates it (reporting success and the resource fee) and never submits.
  *
  * The contract CANNOT enumerate posted cycles (there is no "latest cycle"
  * call), so the window for the next cycle is derived from this repo's own
@@ -104726,13 +104730,7 @@ function parseCycleInfo(retval) {
  * guess when the chain is unreachable.
  */
 async function queryCycleInfo(server, vault, sourcePubkey, networkPassphrase, cycleId) {
-    let account;
-    try {
-        account = await server.getAccount(sourcePubkey);
-    }
-    catch (err) {
-        throw new RelayError(`cannot load relay account ${sourcePubkey} from Soroban RPC: ${describeRelayError(err)}`, { cause: err });
-    }
+    const account = await loadRelayAccount(server, sourcePubkey, networkPassphrase);
     const tx = new transaction_builder/* TransactionBuilder */.Qc(account, { fee: transaction_builder/* BASE_FEE */.hJ, networkPassphrase })
         .addOperation(vault.call('get_cycle_info', scvU64(cycleId)))
         .setTimeout(transaction_builder/* TimeoutInfinite */.KU)
@@ -104747,10 +104745,12 @@ async function queryCycleInfo(server, vault, sourcePubkey, networkPassphrase, cy
     if ('error' in simulation) {
         throw new RelayError(`get_cycle_info simulation failed: ${simulation.error}`);
     }
+    // A successful invocation always carries a return value — Option::None is
+    // an explicit ScVal void. A missing one is not "no cycle": it is a reply we
+    // cannot interpret, so fail loudly instead of guessing.
     const retval = simulation.result?.retval;
     if (retval === undefined) {
-        core_warning('get_cycle_info simulation produced no return value; assuming no previous cycle');
-        return null;
+        throw new RelayError(`get_cycle_info(${cycleId}) simulation returned no value; refusing to guess the cycle state`);
     }
     return parseCycleInfo(retval);
 }
@@ -104829,30 +104829,8 @@ async function ledgerCloseTime(server, ledgerSeq) {
  * polling, not fire-and-forget.
  */
 async function relayCycleRoot(opts) {
-    const { server, vault, keypair, expectedOracleAccount, networkPassphrase, cycleId, root, totalAmount, } = opts;
-    if (root.length !== 32) {
-        throw new RelayError(`merkle root must be exactly 32 bytes, got ${root.length}`);
-    }
-    // Oracle self-verification — before any RPC call. A mismatch means the
-    // configured ORACLE_SECRET_KEY does not belong to the registered oracle
-    // account; relaying anyway would post a root the contract's oracle-gate
-    // would reject (or, worse, sign with an unintended identity). Fail loudly.
-    const actualOracle = keypair.publicKey();
-    if (actualOracle !== expectedOracleAccount) {
-        throw new RelayError(`oracle identity mismatch: ORACLE_SECRET_KEY resolves to ${actualOracle}, ` +
-            `but the registry's oracleAccount is ${expectedOracleAccount}; refusing to relay`);
-    }
-    let account;
-    try {
-        account = await server.getAccount(keypair.publicKey());
-    }
-    catch (err) {
-        throw new RelayError(`cannot load relay account ${keypair.publicKey()} from Soroban RPC (is it funded?): ${describeRelayError(err)}`, { cause: err });
-    }
-    const tx = new transaction_builder/* TransactionBuilder */.Qc(account, { fee: transaction_builder/* BASE_FEE */.hJ, networkPassphrase })
-        .addOperation(vault.call('post_cycle_root', scvU64(cycleId), (0,scval/* nativeToScVal */.o5)(root), scvI128(totalAmount)))
-        .setTimeout(transaction_builder/* TimeoutInfinite */.KU)
-        .build();
+    const { server, vault, keypair, networkPassphrase, cycleId, root, totalAmount } = opts;
+    const tx = await buildPostCycleRootTx(opts);
     let prepared;
     try {
         prepared = await server.prepareTransaction(tx);
@@ -104903,6 +104881,103 @@ async function relayCycleRoot(opts) {
     info(`verified on-chain: cycle ${cycleId} root and total_amount match the manifest ` +
         `(posted_at=${onChain.postedAt}, claims_started=${onChain.claimsStarted})`);
     return { hash: sent.hash, status: confirmed.status, ledger: confirmed.ledger };
+}
+/**
+ * Dry-run counterpart of {@link relayCycleRoot}: runs the same oracle
+ * self-verification, loads the same relay account and builds the same
+ * `post_cycle_root(cycle_id, root, total_amount)` transaction — then only
+ * simulates it. Nothing is signed or submitted, so no root is posted on-chain.
+ *
+ * Returns the simulated resource fee so operators can see what a real relay
+ * would cost. Throws {@link RelayError} if the simulation fails (e.g. the
+ * contract would reject the call — a re-post, a non-increasing cycle id, a
+ * wrong oracle) or needs archived state restored first: a simulation that
+ * would not submit cleanly is never reported as a success.
+ */
+async function simulateCycleRoot(opts) {
+    const tx = await buildPostCycleRootTx(opts);
+    let simulation;
+    try {
+        simulation = await opts.server.simulateTransaction(tx);
+    }
+    catch (err) {
+        throw new RelayError(`post_cycle_root simulation failed: ${describeRelayError(err)}`, { cause: err });
+    }
+    if (api/* Api */.j.isSimulationError(simulation)) {
+        throw new RelayError(`post_cycle_root simulation failed: ${simulation.error}; a real relay would be rejected`);
+    }
+    if (api/* Api */.j.isSimulationRestore(simulation)) {
+        throw new RelayError(`post_cycle_root simulation needs archived ledger entries restored first ` +
+            `(restore resource fee ${simulation.restorePreamble.minResourceFee} stroops); ` +
+            `restore the vault's state before relaying`);
+    }
+    const minResourceFee = simulation.minResourceFee;
+    if (!/^\d+$/.test(minResourceFee)) {
+        throw new RelayError(`post_cycle_root simulation returned an unusable resource fee: '${minResourceFee}'`);
+    }
+    return {
+        minResourceFee,
+        estimatedFee: (BigInt(transaction_builder/* BASE_FEE */.hJ) + BigInt(minResourceFee)).toString(),
+        latestLedger: simulation.latestLedger,
+    };
+}
+/**
+ * Validates the inputs, verifies the oracle identity (before any RPC call),
+ * loads the relay account and builds the unsigned `post_cycle_root`
+ * transaction. Shared by the real relay and the dry-run simulation so both
+ * exercise exactly the same transaction.
+ */
+async function buildPostCycleRootTx(opts) {
+    const { server, vault, keypair, expectedOracleAccount, networkPassphrase, cycleId, root, totalAmount } = opts;
+    if (root.length !== 32) {
+        throw new RelayError(`merkle root must be exactly 32 bytes, got ${root.length}`);
+    }
+    // Oracle self-verification — before any RPC call. A mismatch means the
+    // configured ORACLE_SECRET_KEY does not belong to the registered oracle
+    // account; relaying anyway would post a root the contract's oracle-gate
+    // would reject (or, worse, sign with an unintended identity). Fail loudly.
+    const actualOracle = keypair.publicKey();
+    if (actualOracle !== expectedOracleAccount) {
+        throw new RelayError(`oracle identity mismatch: ORACLE_SECRET_KEY resolves to ${actualOracle}, ` +
+            `but the registry's oracleAccount is ${expectedOracleAccount}; refusing to relay`);
+    }
+    const account = await loadRelayAccount(server, actualOracle, networkPassphrase);
+    return new transaction_builder/* TransactionBuilder */.Qc(account, { fee: transaction_builder/* BASE_FEE */.hJ, networkPassphrase })
+        .addOperation(vault.call('post_cycle_root', scvU64(cycleId), (0,scval/* nativeToScVal */.o5)(root), scvI128(totalAmount)))
+        .setTimeout(transaction_builder/* TimeoutInfinite */.KU)
+        .build();
+}
+/**
+ * Loads the relay account's sequence number. An account that does not exist
+ * on the ledger is the classic "oracle account was never funded" setup
+ * mistake: the SDK reports it as an opaque `Account not found: G...`, so it is
+ * translated into a message that says what to do about it.
+ */
+async function loadRelayAccount(server, pubkey, networkPassphrase) {
+    try {
+        return await server.getAccount(pubkey);
+    }
+    catch (err) {
+        if (isAccountNotFound(err)) {
+            const network = describeNetwork(networkPassphrase);
+            const friendbot = networkPassphrase === Networks.TESTNET
+                ? ` (testnet: https://friendbot.stellar.org/?addr=${pubkey})`
+                : '';
+            throw new RelayError(`relay account ${pubkey} does not exist on ${network}: fund it with XLM${friendbot} ` +
+                `so it can pay transaction fees, then re-run`, { cause: err });
+        }
+        throw new RelayError(`cannot load relay account ${pubkey} from Soroban RPC: ${describeRelayError(err)}`, { cause: err });
+    }
+}
+function isAccountNotFound(err) {
+    return /account not found/i.test(describeRelayError(err));
+}
+function describeNetwork(networkPassphrase) {
+    if (networkPassphrase === Networks.TESTNET)
+        return 'testnet';
+    if (networkPassphrase === Networks.PUBLIC)
+        return 'mainnet';
+    return `the network '${networkPassphrase}'`;
 }
 function describeRelayError(err) {
     return err instanceof Error ? err.message : String(err);
@@ -105168,7 +105243,9 @@ function renderFindingsSummaryMarkdown(findings, maxRows = 50) {
  *      Merkle root.
  *   5. Write the manifest to manifests/cycle-<id>.json as the audit trail.
  *   6. Unless dry-run: relay post_cycle_root via Soroban RPC and confirm it
- *      landed; print the tx to the job summary.
+ *      landed; print the tx to the job summary. With simulate_relay, steps 2-5
+ *      run against the chain exactly as in a real run, but post_cycle_root is
+ *      only simulated (success + resource fee reported) and never submitted.
  */
 class ActionError extends Error {
     constructor(message, options) {
@@ -105205,6 +105282,7 @@ function parseSince(input) {
 async function main() {
     const poolAmount = parseStroops(getInput('cycle_pool_amount', { required: true }).trim(), 'cycle_pool_amount');
     const dryRun = getBooleanInput('dry_run');
+    const simulateRelay = getBooleanInput('simulate_relay');
     const configPath = getInput('config_path') || '.github/splitstream.yml';
     const manifestDir = getInput('manifest_dir') || 'manifests';
     const rpcUrlInput = getInput('rpc_url');
@@ -105219,6 +105297,10 @@ async function main() {
     const githubToken = (external_node_process_default()).env.GITHUB_TOKEN;
     if (githubToken === undefined || githubToken === '') {
         throw new ActionError('GITHUB_TOKEN environment variable is required');
+    }
+    if (dryRun && simulateRelay) {
+        throw new ActionError('dry_run and simulate_relay cannot both be true: dry_run skips every RPC call, ' +
+            'simulate_relay needs them to simulate post_cycle_root; pick one');
     }
     const oracleSecret = (external_node_process_default()).env.ORACLE_SECRET_KEY;
     if (!dryRun && (oracleSecret === undefined || oracleSecret === '')) {
@@ -105345,7 +105427,10 @@ async function main() {
         merkleRoot: merkleRootHex,
         merkle,
     });
-    const manifestPath = (0,external_node_path_namespaceObject.join)(manifestDir, dryRun ? `cycle-${cycleId}.dry-run.json` : `cycle-${cycleId}.json`);
+    // A simulated relay posts nothing on-chain, so its manifest must never be
+    // mistaken for the audit trail: it gets the same never-counted .dry-run name.
+    const postsRoot = !dryRun && !simulateRelay;
+    const manifestPath = (0,external_node_path_namespaceObject.join)(manifestDir, postsRoot ? `cycle-${cycleId}.json` : `cycle-${cycleId}.dry-run.json`);
     (0,external_node_fs_namespaceObject.mkdirSync)(manifestDir, { recursive: true });
     (0,external_node_fs_namespaceObject.writeFileSync)(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
     info(`wrote distribution manifest to ${manifestPath}`);
@@ -105355,7 +105440,8 @@ async function main() {
     setOutput('manifest_path', manifestPath);
     setOutput('merkle_root', merkleRootHex);
     setOutput('dust_remainder', manifest.dustRemainder);
-    setOutput('dry_run', String(dryRun));
+    setOutput('dry_run', String(!postsRoot));
+    setOutput('relay_simulated', String(simulateRelay));
     // --- relay (skip in dry-run) ---
     if (dryRun) {
         info('dry_run=true: skipping on-chain relay — manifest and Merkle root computed only');
@@ -105363,6 +105449,37 @@ async function main() {
     }
     const { server, vault, keypair } = relayContext;
     const totalAmount = payouts.entries.reduce((sum, entry) => sum + BigInt(entry.amount), 0n);
+    if (simulateRelay) {
+        const simulation = await simulateCycleRoot({
+            server,
+            vault,
+            keypair,
+            expectedOracleAccount: registry.oracleAccount,
+            networkPassphrase: networkPassphrase(registry.network),
+            cycleId,
+            root: merkle.root,
+            totalAmount,
+        });
+        info(`simulate_relay=true: post_cycle_root(${cycleId}) simulation succeeded — NOT submitted, nothing posted on-chain ` +
+            `(minResourceFee=${simulation.minResourceFee} stroops, estimatedFee=${simulation.estimatedFee} stroops, ` +
+            `latestLedger=${simulation.latestLedger})`);
+        setOutput('simulated_resource_fee', simulation.minResourceFee);
+        await summary
+            .addHeading('Relay simulated (not submitted)')
+            .addTable([
+            ['cycle', 'total_amount', 'min resource fee', 'estimated fee', 'latest ledger'],
+            [
+                String(cycleId),
+                totalAmount.toString(),
+                simulation.minResourceFee,
+                simulation.estimatedFee,
+                String(simulation.latestLedger),
+            ],
+        ])
+            .addRaw(`Merkle root: \`${merkleRootHex}\` — manifest: \`${manifestPath}\` (not committed)`)
+            .write();
+        return;
+    }
     const feeBumpSecret = (external_node_process_default()).env.FEE_BUMP_SECRET_KEY;
     const feeBumpKeypair = feeBumpSecret !== undefined && feeBumpSecret !== '' ? base_keypair/* Keypair */.A.fromSecret(feeBumpSecret) : undefined;
     const relayResult = await relayCycleRoot({

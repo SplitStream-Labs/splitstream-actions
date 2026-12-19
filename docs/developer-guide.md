@@ -52,10 +52,13 @@ contracts/vault/src/test.rs    Rust tests incl. the shared golden Merkle fixture
 ```
 
 Unit suites cover `registry`, `counts`, `manifest`, `merkle` (golden), and
-`ingest`. `test/relay.integration.test.ts` also holds two always-on unit blocks —
-the oracle self-verification check and `parseCycleInfo` — which run under plain
-`npm test` against stubbed RPC servers; only the testnet blocks in that file are
-gated.
+`ingest`. `test/relay.test.ts` covers the relay's failure paths and dry-run
+against stubbed RPC servers: a `FAILED` transaction names its ledger, a missing
+relay account says to fund it, any `get_cycle_info` reply that is not a valid
+`CycleInfo` map throws, and `simulateCycleRoot` simulates `post_cycle_root`
+without ever submitting. `test/relay.integration.test.ts` also holds always-on
+unit blocks — the oracle self-verification check and `parseCycleInfo` — which run
+under plain `npm test`; only the testnet blocks in that file are gated.
 
 ## Verifying the Merkle implementation
 

@@ -31,7 +31,9 @@ import { formatFinding, isBlocking, renderFindingsSummaryMarkdown, scanDirectory
  *      Merkle root.
  *   5. Write the manifest to manifests/cycle-<id>.json as the audit trail.
  *   6. Unless dry-run: relay post_cycle_root via Soroban RPC and confirm it
- *      landed; print the tx to the job summary.
+ *      landed; print the tx to the job summary. With simulate_relay, steps 2-5
+ *      run against the chain exactly as in a real run, but post_cycle_root is
+ *      only simulated (success + resource fee reported) and never submitted.
  */
 
 class ActionError extends Error {
@@ -73,6 +75,7 @@ function parseSince(input: string): string {
 async function main(): Promise<void> {
   const poolAmount = parseStroops(core.getInput('cycle_pool_amount', { required: true }).trim(), 'cycle_pool_amount');
   const dryRun = core.getBooleanInput('dry_run');
+  const simulateRelay = core.getBooleanInput('simulate_relay');
   const configPath = core.getInput('config_path') || '.github/splitstream.yml';
   const manifestDir = core.getInput('manifest_dir') || 'manifests';
   const rpcUrlInput = core.getInput('rpc_url');
@@ -88,6 +91,12 @@ async function main(): Promise<void> {
   const githubToken = process.env.GITHUB_TOKEN;
   if (githubToken === undefined || githubToken === '') {
     throw new ActionError('GITHUB_TOKEN environment variable is required');
+  }
+  if (dryRun && simulateRelay) {
+    throw new ActionError(
+      'dry_run and simulate_relay cannot both be true: dry_run skips every RPC call, ' +
+        'simulate_relay needs them to simulate post_cycle_root; pick one',
+    );
   }
   const oracleSecret = process.env.ORACLE_SECRET_KEY;
   if (!dryRun && (oracleSecret === undefined || oracleSecret === '')) {
@@ -247,7 +256,10 @@ async function main(): Promise<void> {
     merkle,
   });
 
-  const manifestPath = join(manifestDir, dryRun ? `cycle-${cycleId}.dry-run.json` : `cycle-${cycleId}.json`);
+  // A simulated relay posts nothing on-chain, so its manifest must never be
+  // mistaken for the audit trail: it gets the same never-counted .dry-run name.
+  const postsRoot = !dryRun && !simulateRelay;
+  const manifestPath = join(manifestDir, postsRoot ? `cycle-${cycleId}.json` : `cycle-${cycleId}.dry-run.json`);
   mkdirSync(manifestDir, { recursive: true });
   writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
   core.info(`wrote distribution manifest to ${manifestPath}`);
@@ -260,7 +272,8 @@ async function main(): Promise<void> {
   core.setOutput('manifest_path', manifestPath);
   core.setOutput('merkle_root', merkleRootHex);
   core.setOutput('dust_remainder', manifest.dustRemainder);
-  core.setOutput('dry_run', String(dryRun));
+  core.setOutput('dry_run', String(!postsRoot));
+  core.setOutput('relay_simulated', String(simulateRelay));
 
   // --- relay (skip in dry-run) ---
   if (dryRun) {
@@ -270,6 +283,41 @@ async function main(): Promise<void> {
 
   const { server, vault, keypair } = relayContext!;
   const totalAmount = payouts.entries.reduce((sum, entry) => sum + BigInt(entry.amount), 0n);
+
+  if (simulateRelay) {
+    const simulation = await simulateCycleRoot({
+      server,
+      vault,
+      keypair,
+      expectedOracleAccount: registry.oracleAccount,
+      networkPassphrase: networkPassphrase(registry.network),
+      cycleId,
+      root: merkle.root,
+      totalAmount,
+    });
+    core.info(
+      `simulate_relay=true: post_cycle_root(${cycleId}) simulation succeeded — NOT submitted, nothing posted on-chain ` +
+        `(minResourceFee=${simulation.minResourceFee} stroops, estimatedFee=${simulation.estimatedFee} stroops, ` +
+        `latestLedger=${simulation.latestLedger})`,
+    );
+    core.setOutput('simulated_resource_fee', simulation.minResourceFee);
+    await core.summary
+      .addHeading('Relay simulated (not submitted)')
+      .addTable([
+        ['cycle', 'total_amount', 'min resource fee', 'estimated fee', 'latest ledger'],
+        [
+          String(cycleId),
+          totalAmount.toString(),
+          simulation.minResourceFee,
+          simulation.estimatedFee,
+          String(simulation.latestLedger),
+        ],
+      ])
+      .addRaw(`Merkle root: \`${merkleRootHex}\` — manifest: \`${manifestPath}\` (not committed)`)
+      .write();
+    return;
+  }
+
   const feeBumpSecret = process.env.FEE_BUMP_SECRET_KEY;
   const feeBumpKeypair = feeBumpSecret !== undefined && feeBumpSecret !== '' ? Keypair.fromSecret(feeBumpSecret) : undefined;
   const relayResult = await relayCycleRoot({

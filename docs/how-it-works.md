@@ -63,7 +63,9 @@ One workflow run closes one cycle. Everything below happens inside
    the dust remainder, not the pool. After confirmation it reads
    `get_cycle_info(cycle_id)` back and fails unless the stored `root` and
    `total_amount` are byte-for-byte what was submitted, so a relay is never
-   reported as complete just because the transaction executed.
+   reported as complete just because the transaction executed. With
+   `simulate_relay`, `simulateCycleRoot()` builds the same transaction and only
+   simulates it, reporting success and the resource fee; nothing is submitted.
 9. **Claim (later, by contributors)**. 24 hours after the root is posted, a
    contributor proves their `(address, amount)` leaf against the on-chain root
    with `credit_claim`, which credits a pull-payment balance they then
