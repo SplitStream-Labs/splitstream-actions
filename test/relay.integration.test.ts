@@ -60,6 +60,7 @@ describe('relayCycleRoot oracle self-verification (unit)', () => {
         vault: new Contract('CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM'),
         keypair,
         expectedOracleAccount: otherKeypair.publicKey(),
+        expectedVaultContract: 'CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM',
         networkPassphrase: networkPassphrase('testnet'),
         cycleId: 1,
         root: Buffer.alloc(32, 0xab),
@@ -83,6 +84,7 @@ describe('relayCycleRoot oracle self-verification (unit)', () => {
         vault: new Contract('CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM'),
         keypair,
         expectedOracleAccount: keypair.publicKey(),
+        expectedVaultContract: 'CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM',
         networkPassphrase: networkPassphrase('testnet'),
         cycleId: 1,
         root: Buffer.alloc(32, 0xab),
@@ -192,6 +194,7 @@ describe.skipIf(!runSubmit)('relay submit (testnet, state-changing)', () => {
       vault,
       keypair,
       expectedOracleAccount: keypair.publicKey(),
+      expectedVaultContract: vaultContract,
       networkPassphrase: networkPassphrase('testnet'),
       // Deliberately absurd cycle id so it can never collide with a real cycle.
       cycleId: 999_999,

@@ -104812,9 +104812,18 @@ async function ledgerCloseTime(server, ledgerSeq) {
  * polling, not fire-and-forget.
  */
 async function relayCycleRoot(opts) {
-    const { server, vault, keypair, expectedOracleAccount, networkPassphrase, cycleId, root, totalAmount, } = opts;
+    const { server, vault, keypair, expectedOracleAccount, expectedVaultContract, networkPassphrase, cycleId, root, totalAmount, } = opts;
     if (root.length !== 32) {
         throw new RelayError(`merkle root must be exactly 32 bytes, got ${root.length}`);
+    }
+    // Vault preflight — before any RPC call or signature. A typo'd or stale
+    // vaultContract in the registry (or the wrong Contract target being relayed
+    // to) must fail here, not after a confirmed transaction hits the wrong
+    // contract. Every relay path goes through this function.
+    const actualVaultContract = vault.contractId();
+    if (actualVaultContract !== expectedVaultContract) {
+        throw new RelayError(`vault contract id mismatch: relay target is ${actualVaultContract}, ` +
+            `but the registry's vaultContract is ${expectedVaultContract}; refusing to sign or relay`);
     }
     // Oracle self-verification — before any RPC call. A mismatch means the
     // configured ORACLE_SECRET_KEY does not belong to the registered oracle
@@ -105353,6 +105362,7 @@ async function main() {
         vault,
         keypair,
         expectedOracleAccount: registry.oracleAccount,
+        expectedVaultContract: registry.vaultContract,
         networkPassphrase: networkPassphrase(registry.network),
         cycleId,
         root: merkle.root,
