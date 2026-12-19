@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import process from 'node:process';
-import { Account, Contract, Keypair, nativeToScVal, rpc, xdr } from '@stellar/stellar-sdk';
+import {
+  Account,
+  Contract,
+  Keypair,
+  nativeToScVal,
+  rpc,
+  scValToBigInt,
+  Transaction,
+  xdr,
+} from '@stellar/stellar-sdk';
 import {
   ledgerCloseTime,
   parseCycleInfo,
@@ -85,32 +94,57 @@ describe('relayCycleRoot oracle self-verification (unit)', () => {
     expect(rpcCalled).toBe(true);
   });
 
-  it('fails loudly before any RPC call or signature when the vault contract id does not match the registry (#116)', async () => {
+  it('encodes total_amount as ScVal i128 (never u64 or JS number) in post_cycle_root (#126)', async () => {
     const keypair = Keypair.random();
-    const vault = new Contract('CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM');
-    const registryVaultContract = 'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC';
-    let rpcCalled = false;
-    const trapServer = {
-      getAccount: async () => {
-        rpcCalled = true;
-        throw new Error('RPC should never be reached: vault mismatch must fail first');
+    // Value exceeding Number.MAX_SAFE_INTEGER to also guard against JS number truncation.
+    const totalAmount = 10_000_000_000_000_000_123n;
+    const cycleId = 7;
+    const root = Buffer.alloc(32, 0xcd);
+    let capturedTx: Transaction | undefined;
+
+    const stubServer = {
+      getAccount: async (pubkey: string) => new Account(pubkey, '100'),
+      prepareTransaction: async (tx: Transaction) => {
+        capturedTx = tx;
+        throw new Error('stop after prepareTransaction capture');
       },
     } as unknown as rpc.Server;
 
     await expect(
       relayCycleRoot({
-        server: trapServer,
-        vault,
+        server: stubServer,
+        vault: new Contract('CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM'),
         keypair,
         expectedOracleAccount: keypair.publicKey(),
-        expectedVaultContract: registryVaultContract,
         networkPassphrase: networkPassphrase('testnet'),
-        cycleId: 1,
-        root: Buffer.alloc(32, 0xab),
-        totalAmount: 1n,
+        cycleId,
+        root,
+        totalAmount,
       }),
-    ).rejects.toThrow(/vault contract id mismatch/);
-    expect(rpcCalled).toBe(false);
+    ).rejects.toThrow(/stop after prepareTransaction capture/);
+
+    expect(capturedTx).toBeDefined();
+    const envelope = capturedTx!.toEnvelope();
+    expect(envelope.type).toBe('envelopeTypeTx');
+    if (envelope.type !== 'envelopeTypeTx') throw new Error('expected envelopeTypeTx');
+    const txBody = envelope.v1.tx.operations[0]!.body;
+    expect(txBody.type).toBe('invokeHostFunction');
+    if (txBody.type !== 'invokeHostFunction') throw new Error('expected invokeHostFunction');
+    const hostFn = txBody.invokeHostFunctionOp.hostFunction;
+    expect(hostFn.type).toBe('hostFunctionTypeInvokeContract');
+    if (hostFn.type !== 'hostFunctionTypeInvokeContract') {
+      throw new Error('expected hostFunctionTypeInvokeContract');
+    }
+
+    const args = hostFn.invokeContract.args;
+    expect(args).toHaveLength(3);
+    // arg 0: cycle_id as u64
+    expect(args[0]!.type).toBe('scvU64');
+    // arg 1: root as 32-byte Bytes
+    expect(args[1]!.type).toBe('scvBytes');
+    // arg 2: total_amount strictly encoded as i128
+    expect(args[2]!.type).toBe('scvI128');
+    expect(scValToBigInt(args[2]!)).toBe(totalAmount);
   });
 });
 
