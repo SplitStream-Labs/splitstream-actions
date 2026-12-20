@@ -325,6 +325,36 @@ fn post_cycle_root_is_single_use_and_monotonic() {
 }
 
 #[test]
+fn second_post_cycle_root_for_the_same_cycle_is_rejected() {
+    let t = setup();
+    let client = t.client();
+    let original = hex32(&t.env, GOLDEN3_ROOT);
+    let different = hex32(&t.env, GOLDEN4_ROOT);
+
+    t.env.ledger().set_timestamp(1_000);
+    client.post_cycle_root(&1, &original, &100);
+
+    // Posting again for the same cycle must fail and must not change storage.
+    assert_eq!(
+        client.try_post_cycle_root(&1, &different, &999),
+        Err(Ok(SplitStreamError::CycleAlreadyPosted))
+    );
+    let info = client.get_cycle_info(&1).expect("cycle posted");
+    assert_eq!(info.root, original);
+    assert_eq!(info.total_amount, 100);
+    assert_eq!(info.posted_at, 1_000);
+    assert!(!info.replaced);
+    assert_eq!(client.get_latest_cycle(), Some(1));
+
+    // The explicit replacement path remains the only way to change the root.
+    client.challenge_and_replace_root(&1, &different, &999);
+    let replaced = client.get_cycle_info(&1).expect("cycle posted");
+    assert_eq!(replaced.root, different);
+    assert_eq!(replaced.total_amount, 999);
+    assert!(replaced.replaced);
+}
+
+#[test]
 fn post_cycle_root_rejects_a_zero_total() {
     let t = setup();
     let root = hex32(&t.env, GOLDEN3_ROOT);
