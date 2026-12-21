@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   closeSync,
+  existsSync,
   fsyncSync,
   mkdirSync,
   openSync,
@@ -11,9 +12,9 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { buildMerkleRoot, MerkleError } from './merkle.js';
+import { isDeepStrictEqual } from 'node:util';
+import { buildMerkleRoot, getMerkleProof, MerkleError, type MerkleTree } from './merkle.js';
 import { describeError, findContributor, type SplitstreamConfig } from './registry.js';
-import { getMerkleProof, type MerkleTree } from './merkle.js';
 
 /**
  * Issue-count -> payout computation. The formula is FROZEN (shared contract
@@ -119,6 +120,8 @@ export function computePayouts(
   // Deterministic review order: most issues closed first, then handle.
   entries.sort((a, b) => b.issuesClosed - a.issuesClosed || a.github.localeCompare(b.github));
 
+  assertUniquePayoutAddresses(entries);
+
   const totalDistributed = entries.reduce((sum, entry) => sum + BigInt(entry.amount), 0n);
   const dustRemainder = poolAmount - totalDistributed;
 
@@ -134,6 +137,50 @@ export interface ManifestWindow {
   cycleId: number;
   /** `generatedAt` of the last committed manifest — the new cycle's `since` boundary. */
   generatedAt: string;
+}
+
+/**
+ * Rejects payout entries that share a Stellar address. Two entries for one
+ * address would put two leaves for the same payee in the tree, making that
+ * payee's claim ambiguous; the registry's duplicate-handle check cannot catch
+ * it because two GitHub handles can (mistakenly) point at one wallet.
+ *
+ * Addresses are compared case-insensitively: strkeys are uppercase base32, so a
+ * case-only difference is the same account.
+ */
+function assertUniquePayoutAddresses(entries: PayoutEntry[]): void {
+  const ownerByAddress = new Map<string, string>();
+  for (const entry of entries) {
+    const key = entry.stellar.toUpperCase();
+    const owner = ownerByAddress.get(key);
+    if (owner !== undefined) {
+      throw new ManifestError(
+        `duplicate stellar address in payout entries: '${entry.stellar}' is assigned to both ` +
+          `'${owner}' and '${entry.github}'; each contributor must have a distinct payout address`,
+      );
+    }
+    ownerByAddress.set(key, entry.github);
+  }
+}
+
+/** Reads and parses one manifest file, failing loudly with its path on any problem. */
+function readManifestJson(path: string): unknown {
+  let raw: string;
+  try {
+    raw = readFileSync(path, 'utf8');
+  } catch (err) {
+    throw new ManifestError(`cannot read committed manifest '${path}': ${describeError(err)}`, {
+      cause: err,
+    });
+  }
+
+  try {
+    return JSON.parse(raw);
+  } catch (err) {
+    throw new ManifestError(`committed manifest '${path}' is not valid JSON: ${describeError(err)}`, {
+      cause: err,
+    });
+  }
 }
 
 /**
@@ -171,23 +218,7 @@ export function readLastManifestWindow(manifestDir: string): ManifestWindow | nu
 
   const lastCycleId = Math.max(...ids);
   const path = join(manifestDir, `cycle-${lastCycleId}.json`);
-  let raw: string;
-  try {
-    raw = readFileSync(path, 'utf8');
-  } catch (err) {
-    throw new ManifestError(`cannot read committed manifest '${path}': ${describeError(err)}`, {
-      cause: err,
-    });
-  }
-
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch (err) {
-    throw new ManifestError(`committed manifest '${path}' is not valid JSON: ${describeError(err)}`, {
-      cause: err,
-    });
-  }
+  const parsed = readManifestJson(path);
 
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new ManifestError(`committed manifest '${path}' must be a JSON object`);
@@ -509,4 +540,65 @@ export function writeManifestAtomically(manifestPath: string, manifest: Distribu
       { cause: err },
     );
   }
+}
+
+
+/** `cycle-<id>.json` for a committed manifest, `cycle-<id>.dry-run.json` for a dry run. */
+export function manifestFileName(cycleId: number, dryRun = false): string {
+  return dryRun ? `cycle-${cycleId}.dry-run.json` : `cycle-${cycleId}.json`;
+}
+
+export interface ManifestWriteResult {
+  path: string;
+  /** False when an identical manifest already existed and the file was left untouched. */
+  wrote: boolean;
+}
+
+/**
+ * Writes the cycle manifest, refusing to rewrite an existing committed
+ * `cycle-<id>.json` with different content.
+ *
+ * The committed manifest is the audit trail — it defines the next cycle's
+ * window, and the on-chain root is expected to be reproducible from it — so a
+ * second run for the same cycle may only reproduce it exactly. The existing
+ * file is validated first (format version, shape, and filename/content
+ * agreement), identical content (deep-equal JSON) is a no-op success that
+ * keeps workflow re-runs idempotent, and any difference throws
+ * {@link ManifestError} while leaving the file byte-for-byte intact. Writes go
+ * through {@link writeManifestAtomically}, so a crash cannot truncate the
+ * audit trail. Dry-run artifacts are not the audit trail and are overwritten
+ * freely.
+ */
+export function writeManifestFile(opts: {
+  manifestDir: string;
+  manifest: DistributionManifest;
+  dryRun?: boolean;
+}): ManifestWriteResult {
+  const dryRun = opts.dryRun ?? false;
+  const path = join(opts.manifestDir, manifestFileName(opts.manifest.cycleId, dryRun));
+
+  if (!dryRun && existsSync(path)) {
+    const existing = readManifestJson(path);
+    const validated = validateManifest(existing, {
+      source: path,
+      allowLegacyUnversioned: true,
+    });
+    if (validated.cycleId !== opts.manifest.cycleId) {
+      throw new ManifestError(
+        `existing manifest '${path}' has cycleId=${validated.cycleId}; refusing to overwrite it with ` +
+          `cycle ${opts.manifest.cycleId}`,
+      );
+    }
+    if (!isDeepStrictEqual(existing, opts.manifest)) {
+      throw new ManifestError(
+        `refusing to overwrite existing manifest '${path}' with different content: the committed ` +
+          `manifest is cycle ${opts.manifest.cycleId}'s audit trail and the next cycle's window ` +
+          `boundary. Re-run with inputs that reproduce it exactly, or use a new cycle id.`,
+      );
+    }
+    return { path, wrote: false };
+  }
+
+  writeManifestAtomically(path, opts.manifest);
+  return { path, wrote: true };
 }

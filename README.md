@@ -158,13 +158,17 @@ GITHUB_TOKEN / ORACLE_SECRET ┘                                                
    [count-based payout rule](#the-count-based-payout-rule) is applied per
    contributor. The leaf format is unchanged by that formula: the contract only
    ever verifies `(address, amount)` pairs, so the formula never enters the leaf.
+   Two payout entries resolving to the same Stellar address fail the run before
+   any tree is built — two leaves for one wallet would make that payee's claim
+   ambiguous.
 5. **Manifest + Merkle** — the distribution manifest is written atomically
    (temp file in the same directory, then rename) to
    `manifests/cycle-<id>.json` **before** any relay, so the on-chain root is
-   always independently reproducible from a file in git history. The Merkle
-   leaves are `sha256(Address XDR || i128 XDR)` — byte-identical to
-   splitstream-core's `merkle::leaf_hash` (see
-   [Merkle leaf format](#merkle-leaf-format)).
+   always independently reproducible from a file in git history. An existing
+   `cycle-<id>.json` is never rewritten with different content: a byte-identical
+   rerun is a no-op, anything else fails the run. The Merkle leaves are
+   `sha256(Address XDR || i128 XDR)` — byte-identical to splitstream-core's
+   `merkle::leaf_hash` (see [Merkle leaf format](#merkle-leaf-format)).
 6. **Relay** — unless `dry_run`, builds and signs
    `post_cycle_root(cycle_id, root, total_amount)` with the oracle keypair,
    submits via Soroban RPC, **polls until the transaction lands**, and fails the
@@ -391,6 +395,20 @@ bytes** (deterministic, independent of handle casing), so the root is
 reproducible from the manifest alone. [`contracts/vault/src/merkle.rs`](contracts/vault/src/merkle.rs)
 implements exactly this and is pinned to the same fixture; a relocation or
 re-implementation of the contract must keep both.
+
+Proofs are generated from the same tree: `buildMerkleProof(entries, stellar,
+amount?)` returns the proven leaf, its index, the sibling path bottom-up, and a
+direction per sibling (`'left'` means the pair folds as
+`sha256(sibling || hash)`). `merkleProofForIndex(tree, index)` does the same for
+an already-built tree, and `verifyMerkleProofPath(proof)` folds the path back to
+the root using the recorded directions. The sibling list is exactly the
+`proof: Vec<BytesN<32>>` that
+`credit_claim(contributor, cycle_id, amount, proof)` takes; directions are extra
+metadata for consumers that verify without sorting. A promoted odd node has no
+sibling at its level, so that level contributes no entry. For the
+contract-facing sorted-pair check, `getMerkleProof(tree, stellar, amount)`
+returns just the sibling list and `verifyMerkleProof(stellar, amount, proof,
+root)` folds it without needing directions.
 
 The cross-language golden test (`test/merkle.test.ts` +
 `test/fixtures/merkle.golden.json`) pins the leaf hash and tree roots; see

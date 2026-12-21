@@ -41,7 +41,8 @@ src/registry.ts                loads + validates splitstream.yml
 src/ingest.ts                  Octokit: merged PRs + closing refs (no label reading)
 src/counts.ts                  distinct closed issues per contributor
 src/manifest.ts                floor payout formula + dust remainder + manifest format/version
-src/merkle.ts                  leaf XDR hashing + sorted-pair tree
+                               + overwrite guard for committed manifests
+src/merkle.ts                  leaf XDR hashing + sorted-pair tree + proofs
 src/verify-manifest.ts         manifest verification logic + CLI runner
 src/verify-manifest-cli.ts     standalone verify:manifest entrypoint
 src/relay.ts                   Soroban RPC: cycle query, build/sign/submit/confirm
@@ -72,7 +73,13 @@ every root this repo relays is unclaimable.
 
 `test/merkle.test.ts` asserts all of these, plus that the i128 encoding matches
 the Rust SDK's `nativeToScVal` for amounts up to `2^127 - 1` and down to
-`-2^127`. `contracts/vault/src/test.rs` asserts the same three values directly
+`-2^127`. `test/fixtures/merkle.i128-boundaries.json` pins leaf pre-images and
+hashes for zero, negatives, `i128` minimum/maximum, and both hi-word boundaries;
+the suite re-derives those bytes by hand (without `scvI128`) as well. Proof
+generation is covered too: every leaf of the 3- and 4-leaf trees must fold back
+to the pinned root, with directions matching the sorted-pair order.
+
+`contracts/vault/src/test.rs` asserts the same three golden values directly
 against `merkle::leaf_hash` / `hash_pair`, so the TypeScript producer and the
 Soroban verifier are pinned to one fixture.
 

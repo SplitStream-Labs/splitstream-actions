@@ -34,6 +34,13 @@ through a consumer that parses JSON with floats.
 order only — it does not affect the root, because the tree pins leaf order
 itself.
 
+Two entries may never share a Stellar address. If two contributors resolve to
+one wallet, the run fails before the tree is built: two leaves for one payee
+would make that payee's claim ambiguous. Addresses are compared
+case-insensitively (strkeys are uppercase base32), and only entries actually
+being paid are checked — a duplicate in the registry that earns nothing this
+cycle is harmless. `buildMerkleRoot()` enforces the same rule on its leaves.
+
 ```json
 {
   "version": 1,
@@ -141,10 +148,33 @@ A sorted-pair Merkle tree:
 sorting; a tree that concats children in insertion order produces a different
 root and rejects every claim.
 
+### Proofs
+
+`buildMerkleProof(entries, stellar, amount?)` in `src/merkle.ts` returns the
+proof for one entry: the leaf hash, its index in the ascending-pubkey order, the
+sibling path bottom-up (`siblings`), one `'left'`/`'right'` direction per sibling,
+and the root. `'left'` means the pair folds as `sha256(sibling || hash)`.
+`merkleProofForIndex(tree, index)` returns the same proof from an already-built
+tree, and `verifyMerkleProofPath(proof)` folds the path back with the recorded
+directions and compares it with the root.
+
+`proof.siblings` is exactly the `Vec<BytesN<32>>` that
+`credit_claim(contributor, cycle_id, amount, proof)` takes — the contract sorts
+each pair itself, so it does not need the directions. They are there for
+consumers that fold without sorting. A promoted odd node has no sibling at its
+level, so that level contributes neither a sibling nor a direction; a
+single-leaf tree yields an empty proof. The contract-facing helpers are
+`getMerkleProof(tree, stellar, amount)` (sibling list only) and
+`verifyMerkleProof(stellar, amount, proof, root)` (sorted-pair fold).
+
 The golden fixture `test/fixtures/merkle.golden.json` pins the leaf pre-image
 bytes, the leaf hash, and a 3-leaf root (odd-node promotion) plus a 4-leaf root.
+`test/fixtures/merkle.i128-boundaries.json` pins leaf pre-images and hashes for
+`i128` zero, negatives, minimum, maximum, and both hi-word boundaries; the tests
+re-derive those bytes by hand and against the Stellar SDK's `nativeToScVal`.
 See the [developer guide](./developer-guide.md#verifying-the-merkle-implementation)
-for how to re-verify it against splitstream-core's Rust implementation.
+for how to re-verify the golden fixture against splitstream-core's Rust
+implementation.
 
 ## Where manifests live, and why the newest one is the source of truth
 
@@ -175,5 +205,26 @@ Two consequences:
 
 Deleting or rewriting a committed manifest silently rewinds or jumps the next
 cycle's window. Don't. Follow the [manifest audit trail and rollback policy](./manifest-audit-and-rollback.md).
+
+### Overwrite protection
+
+`writeManifestFile()` (`src/manifest.ts`) is the only writer, and it refuses to
+replace an existing `cycle-<id>.json` with different content:
+
+- **New file** — written as `JSON.stringify(manifest, null, 2)` plus a trailing
+  newline, and reported as `wrote: true`.
+- **Identical content** — a deep-equal rerun is a no-op (`wrote: false`). The
+  file is not touched at all, so a retried workflow cannot perturb the audit
+  trail. Identical means the whole document, `generatedAt` included.
+- **Different content** — throws `ManifestError` and leaves the file
+  byte-for-byte intact. This covers changed payouts, a changed root, and a new
+  `generatedAt`, which would move the next cycle's window boundary. Use a new
+  cycle id instead of rewriting an old manifest.
+- **Corrupt or mismatched existing file** — malformed JSON, or a `cycleId` that
+  disagrees with the filename, fails the run rather than clobbering it. Same
+  rule as `readLastManifestWindow()`.
+
+Dry-run artifacts (`cycle-<id>.dry-run.json`) are not the audit trail and are
+overwritten freely; they never affect the committed manifest.
 
 [splitstream-sdk-cli]: https://splitstream.gitbook.io/splitstream-sdk-cli/
