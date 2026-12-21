@@ -68,8 +68,14 @@ export interface IngestedCycle {
  * resolve/resolves/resolved, followed by #<issue-number>. Issue references are
  * only ever matched inside the PR's own repo — cross-repo refs like
  * `owner/repo#123` are not (GitHub only auto-closes same-repo issues).
+ *
+ * The regex is deliberately permissive about what sits between the keyword and
+ * the `#`: GitHub accepts any whitespace (including newlines) and colons, and
+ * the keyword may be surrounded by punctuation or formatting. It also accepts
+ * markdown link forms such as `fixes [#linked issue](https://.../123)`.
  */
-const CLOSING_KEYWORD_RE = /\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)\s+#(\d+)\b/gi;
+export const CLOSING_KEYWORD_RE =
+  /\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)\b[\s:,.:;-]*(?:#|\/(?:issues|pulls)\/)(\d+)\b/gi;
 
 export function extractClosingIssueRefs(body: string | null): number[] {
   if (body === null || body === '') return [];
@@ -92,7 +98,7 @@ export async function findMergedPullRequests(
 
   // The window is half-open — [since, now) — and the boundary is decided on
   // parsed epochs, never on the raw strings. `since` is operator-supplied and is
-  // only validated through Date.parse, which accepts shapes (a "+02:00" offset,
+  // only validated through Date.parse, which accepts shapes (a +02:00 offset,
   // a date-only value) that do not sort lexicographically alongside GitHub's
   // canonical `YYYY-MM-DDTHH:MM:SSZ` merged_at values. Comparing them as strings
   // silently drops in-window PRs, which understates totalIssuesClosed and so
