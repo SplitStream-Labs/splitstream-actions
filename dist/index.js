@@ -86611,6 +86611,11 @@ function includes(array, value) {
 /************************************************************************/
 var __webpack_exports__ = {};
 
+// EXPORTS
+__nccwpck_require__.d(__webpack_exports__, {
+  G: () => (/* binding */ deduplicateWarnings)
+});
+
 ;// CONCATENATED MODULE: external "os"
 const external_os_namespaceObject = __WEBPACK_EXTERNAL_createRequire(import.meta.url)("os");
 ;// CONCATENATED MODULE: ./node_modules/@actions/core/lib/utils.js
@@ -99735,7 +99740,7 @@ function _number(Class, params) {
     return new Class({
         type: "number",
         checks: [],
-        ...util.normalizeParams(params),
+        ...normalizeParams(params),
     });
 }
 // @__NO_SIDE_EFFECTS__
@@ -102747,7 +102752,7 @@ const ZodNumber = /*@__PURE__*/ $constructor("ZodNumber", (inst, def) => {
     },
 });
 function schemas_number(params) {
-    return core._number(ZodNumber, params);
+    return _number(ZodNumber, params);
 }
 const ZodNumberFormat = /*@__PURE__*/ $constructor("ZodNumberFormat", (inst, def) => {
     $ZodNumberFormat.init(inst, def);
@@ -102999,7 +103004,7 @@ function strictObject(shape, params) {
         type: "object",
         shape,
         catchall: never(),
-        ...util.normalizeParams(params),
+        ...normalizeParams(params),
     });
 }
 // looseObject
@@ -103791,15 +103796,182 @@ class IngestError extends Error {
  * resolve/resolves/resolved, followed by #<issue-number>. Issue references are
  * only ever matched inside the PR's own repo — cross-repo refs like
  * `owner/repo#123` are not (GitHub only auto-closes same-repo issues).
+ *
+ * The regex is deliberately permissive about what sits between the keyword and
+ * the `#`: GitHub accepts any whitespace (including newlines) and colons, and
+ * the keyword may be surrounded by punctuation or formatting. It also accepts
+ * markdown link forms such as `fixes [#linked issue](https://.../123)`.
  */
-const CLOSING_KEYWORD_RE = /\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)\s+#(\d+)\b/gi;
+const CLOSING_KEYWORD_RE = /\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)\b[\s:,.:;-]*(?:#|\/(?:issues|pulls)\/)(\d+)\b/gi;
+/** Character used for removed content so matches cannot cross an ignored region. */
+const IGNORED_MARKER = '\u0000';
+/** Replaces each character with `filler` while preserving line breaks. */
+function replacePreservingNewlines(value, filler) {
+    return value.replace(/[^\r\n]/g, filler);
+}
+/** Returns true when a line contains only spaces, tabs, or a trailing carriage return. */
+function isBlankLine(line) {
+    return /^[ \t\r]*$/.test(line);
+}
+/**
+ * Returns true when an unquoted line starts a block that ends a blockquote
+ * paragraph, so it must not be treated as a lazy continuation line.
+ */
+function startsQuoteEndingBlock(line) {
+    const content = line.endsWith('\r') ? line.slice(0, -1) : line;
+    return (/^ {0,3}(?:#{1,6}(?:[ \t]|$)|<!--|(?:[-+*]|\d{1,9}[.)])[ \t]+)/.test(content) ||
+        /^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/.test(content));
+}
+/** Returns true when the line after `newlineIndex` is blank. */
+function blankLineFollows(body, newlineIndex) {
+    let j = newlineIndex + 1;
+    while (j < body.length) {
+        const c = body.charAt(j);
+        if (c === '\r' || c === ' ' || c === '\t') {
+            j += 1;
+            continue;
+        }
+        return c === '\n';
+    }
+    return true;
+}
+/**
+ * Removes quoted examples, fenced code blocks, inline code spans, and HTML
+ * comments before closing keywords are matched. Code, quotes, and attached
+ * comments become a non-whitespace marker (line breaks stay) so matches cannot
+ * cross them. Comments next to existing whitespace keep that whitespace.
+ */
+function stripIgnoredMarkdown(body) {
+    let result = '';
+    let i = 0;
+    let fence = null;
+    let inBlockquote = false;
+    while (i < body.length) {
+        const lineStart = i === 0 || body.charAt(i - 1) === '\n';
+        if (fence !== null) {
+            let lineEnd = body.indexOf('\n', i);
+            if (lineEnd === -1)
+                lineEnd = body.length;
+            const line = body.slice(i, lineEnd);
+            result += replacePreservingNewlines(line, IGNORED_MARKER);
+            const matchLine = line.endsWith('\r') ? line.slice(0, -1) : line;
+            const closing = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(matchLine);
+            if (closing !== null) {
+                const run = closing[1] ?? '';
+                if (run.charAt(0) === fence.char && run.length >= fence.length)
+                    fence = null;
+            }
+            if (lineEnd < body.length) {
+                result += '\n';
+                i = lineEnd + 1;
+            }
+            else {
+                i = lineEnd;
+            }
+            continue;
+        }
+        if (lineStart) {
+            let lineEnd = body.indexOf('\n', i);
+            if (lineEnd === -1)
+                lineEnd = body.length;
+            const line = body.slice(i, lineEnd);
+            const content = line.endsWith('\r') ? line.slice(0, -1) : line;
+            if (isBlankLine(line)) {
+                inBlockquote = false;
+                result += line;
+                result += lineEnd < body.length ? '\n' : '';
+                i = lineEnd < body.length ? lineEnd + 1 : lineEnd;
+                continue;
+            }
+            if (/^ {0,3}>/.test(content)) {
+                inBlockquote = !/^ {0,3}>[ \t]*$/.test(content);
+                result += replacePreservingNewlines(line, IGNORED_MARKER);
+                result += lineEnd < body.length ? '\n' : '';
+                i = lineEnd < body.length ? lineEnd + 1 : lineEnd;
+                continue;
+            }
+            const opening = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(content);
+            if (opening !== null) {
+                const run = opening[1] ?? '';
+                const info = opening[2] ?? '';
+                if (run.charAt(0) !== '`' || !info.includes('`')) {
+                    inBlockquote = false;
+                    result += replacePreservingNewlines(line, IGNORED_MARKER);
+                    result += lineEnd < body.length ? '\n' : '';
+                    i = lineEnd < body.length ? lineEnd + 1 : lineEnd;
+                    fence = { char: run.charAt(0), length: run.length };
+                    continue;
+                }
+            }
+            if (inBlockquote) {
+                if (!startsQuoteEndingBlock(content)) {
+                    result += replacePreservingNewlines(line, IGNORED_MARKER);
+                    result += lineEnd < body.length ? '\n' : '';
+                    i = lineEnd < body.length ? lineEnd + 1 : lineEnd;
+                    continue;
+                }
+                inBlockquote = false;
+            }
+        }
+        if (body.startsWith('<!--', i)) {
+            const closingIndex = body.indexOf('-->', i + 4);
+            const end = closingIndex === -1 ? body.length : closingIndex + 3;
+            const before = i > 0 ? body.charAt(i - 1) : '';
+            const after = end < body.length ? body.charAt(end) : '';
+            const keepWhitespace = before === '' || after === '' || /\s/.test(before) || /\s/.test(after);
+            result += replacePreservingNewlines(body.slice(i, end), keepWhitespace ? ' ' : IGNORED_MARKER);
+            i = end;
+            continue;
+        }
+        if (body.charAt(i) === '`') {
+            let runLength = 1;
+            while (body.charAt(i + runLength) === '`')
+                runLength += 1;
+            let search = i + runLength;
+            let closingIndex = -1;
+            while (search < body.length) {
+                if (body.charAt(search) === '\n' && blankLineFollows(body, search))
+                    break;
+                if (body.charAt(search) !== '`') {
+                    search += 1;
+                    continue;
+                }
+                let closingLength = 1;
+                while (body.charAt(search + closingLength) === '`')
+                    closingLength += 1;
+                if (closingLength === runLength) {
+                    closingIndex = search;
+                    break;
+                }
+                search += closingLength;
+            }
+            if (closingIndex === -1) {
+                result += body.slice(i, i + runLength);
+                i += runLength;
+            }
+            else {
+                result += replacePreservingNewlines(body.slice(i, closingIndex + runLength), IGNORED_MARKER);
+                i = closingIndex + runLength;
+            }
+            continue;
+        }
+        result += body.charAt(i);
+        i += 1;
+    }
+    return result;
+}
+/**
+ * Extracts closing references from prose, ignoring quoted examples, fenced code
+ * blocks, inline code spans, and HTML comments.
+ */
 function extractClosingIssueRefs(body) {
     if (body === null || body === '')
         return [];
+    const cleaned = stripIgnoredMarkdown(body);
     const refs = new Set();
     CLOSING_KEYWORD_RE.lastIndex = 0;
     let match;
-    while ((match = CLOSING_KEYWORD_RE.exec(body)) !== null) {
+    while ((match = CLOSING_KEYWORD_RE.exec(cleaned)) !== null) {
         refs.add(Number(match[1]));
     }
     return [...refs];
@@ -103809,7 +103981,7 @@ async function findMergedPullRequests(octokit, repos, sinceIso) {
     const warnings = [];
     // The window is half-open — [since, now) — and the boundary is decided on
     // parsed epochs, never on the raw strings. `since` is operator-supplied and is
-    // only validated through Date.parse, which accepts shapes (a "+02:00" offset,
+    // only validated through Date.parse, which accepts shapes (a +02:00 offset,
     // a date-only value) that do not sort lexicographically alongside GitHub's
     // canonical `YYYY-MM-DDTHH:MM:SSZ` merged_at values. Comparing them as strings
     // silently drops in-window PRs, which understates totalIssuesClosed and so
@@ -103818,7 +103990,28 @@ async function findMergedPullRequests(octokit, repos, sinceIso) {
     if (Number.isNaN(sinceMs)) {
         throw new IngestError(`cycle window boundary is not a valid ISO 8601 timestamp: '${sinceIso}'`);
     }
-    for (const { owner, name: repo } of repos) {
+    for (const { owner: rawOwner, name: rawRepo } of repos) {
+        let owner = rawOwner;
+        let repo = rawRepo;
+        if (typeof octokit.rest.repos?.get === 'function') {
+            try {
+                const { data: repoData } = await octokit.rest.repos.get({ owner: rawOwner, repo: rawRepo });
+                if (repoData?.owner?.login && repoData?.name) {
+                    if (repoData.owner.login !== rawOwner || repoData.name !== rawRepo) {
+                        warnings.push(`repository ${rawOwner}/${rawRepo} moved to ${repoData.owner.login}/${repoData.name}; using canonical location`);
+                        owner = repoData.owner.login;
+                        repo = repoData.name;
+                    }
+                }
+            }
+            catch (err) {
+                const status = err?.status;
+                if (status === 404) {
+                    throw new IngestError(`repository ${rawOwner}/${rawRepo} was not found (deleted or transferred without redirect)`, { cause: err });
+                }
+                throw new IngestError(`failed to resolve repository ${rawOwner}/${rawRepo}: ${describeError(err)}`, { cause: err });
+            }
+        }
         // GitHub's list endpoint cannot filter by merged_at, so narrow the crawl
         // by ordering: sort by updated_at descending and stop paging once a whole
         // page was last updated before the window. That is safe because merging
@@ -103826,31 +104019,81 @@ async function findMergedPullRequests(octokit, repos, sinceIso) {
         // window cannot appear on a page where every updated_at predates it. The
         // exact merged_at >= since filter below still decides inclusion.
         const results = [];
-        try {
-            for (let page = 1;; page++) {
-                const { data } = await octokit.rest.pulls.list({
-                    owner,
-                    repo,
-                    state: 'closed',
-                    sort: 'updated',
-                    direction: 'desc',
-                    per_page: 100,
-                    page,
-                });
-                results.push(...data);
-                if (data.length < 100)
-                    break;
-                const pagePredatesWindow = data.every((pr) => {
-                    const updatedMs = Date.parse(pr.updated_at);
-                    return !Number.isNaN(updatedMs) && updatedMs < sinceMs;
-                });
-                if (pagePredatesWindow)
-                    break;
+        if (typeof octokit.graphql === 'function') {
+            const query = `
+        query($q: String!, $cursor: String) {
+          search(query: $q, type: ISSUE, first: 100, after: $cursor) {
+            pageInfo { hasNextPage endCursor }
+            nodes {
+              ... on PullRequest {
+                number
+                title
+                body
+                mergedAt
+                updatedAt
+                author { login }
+              }
+            }
+          }
+        }
+      `;
+            try {
+                let cursor = null;
+                for (;;) {
+                    const res = await octokit.graphql(query, {
+                        q: `repo:${owner}/${repo} is:pr is:merged merged:>=${sinceIso}`,
+                        cursor,
+                    });
+                    for (const node of res.search.nodes) {
+                        if (!node || typeof node.number !== 'number')
+                            continue;
+                        results.push({
+                            number: node.number,
+                            title: node.title,
+                            body: node.body ?? null,
+                            merged_at: node.mergedAt,
+                            updated_at: node.updatedAt,
+                            user: node.author ? { login: node.author.login } : null,
+                        });
+                    }
+                    if (!res.search.pageInfo.hasNextPage || !res.search.pageInfo.endCursor)
+                        break;
+                    cursor = res.search.pageInfo.endCursor;
+                }
+            }
+            catch (err) {
+                throw new IngestError(`failed to search merged PRs via GraphQL for ${owner}/${repo}: ${describeError(err)}`, { cause: err });
             }
         }
-        catch (err) {
-            throw new IngestError(`failed to list closed PRs for ${owner}/${repo}: ${describeError(err)}`, { cause: err });
+        else {
+            try {
+                for (let page = 1;; page++) {
+                    const { data } = await octokit.rest.pulls.list({
+                        owner,
+                        repo,
+                        state: 'closed',
+                        sort: 'updated',
+                        direction: 'desc',
+                        per_page: 100,
+                        page,
+                    });
+                    results.push(...data);
+                    if (data.length < 100)
+                        break;
+                    const pagePredatesWindow = data.every((pr) => {
+                        const updatedMs = Date.parse(pr.updated_at);
+                        return !Number.isNaN(updatedMs) && updatedMs < sinceMs;
+                    });
+                    if (pagePredatesWindow)
+                        break;
+                }
+            }
+            catch (err) {
+                throw new IngestError(`failed to list closed PRs for ${owner}/${repo}: ${describeError(err)}`, { cause: err });
+            }
         }
+        // Draft state is deliberately not read: a PR that was (or still is
+        // flagged as) a draft but got merged qualifies like any other merged PR.
         for (const pr of results) {
             if (pr.merged_at === null)
                 continue; // closed without merging
@@ -105186,6 +105429,7 @@ function scanText(file, content, options = {}) {
     const deadline = now() + maxScanMs;
     const findings = [];
     const lines = content.split(/\r?\n/);
+    const scanned = [];
     for (let i = 0; i < lines.length; i++) {
         const rawLine = lines[i];
         if (rawLine.length === 0)
@@ -105213,6 +105457,7 @@ function scanText(file, content, options = {}) {
                 snippet: snippetOf(rawLine),
             });
         }
+        scanned.push({ line: i + 1, text: line });
         for (const rule of SCAN_RULES) {
             rule.pattern.lastIndex = 0;
             if (!rule.pattern.test(line))
@@ -105225,6 +105470,107 @@ function scanText(file, content, options = {}) {
                 message: rule.message,
                 snippet: snippetOf(line),
             });
+        }
+    }
+    if (isCompositeActionFile(file)) {
+        findings.push(...scanCompositeActionDownloads(file, scanned));
+    }
+    return findings.sort((a, b) => a.line - b.line);
+}
+// --- composite actions: download a script, then run it -------------------
+/** Matches `action.yml` / `action.yaml` anywhere under `.github/actions/`. */
+const COMPOSITE_ACTION_PATH = /(?:^|\/)\.github\/actions\/(?:[^/]+\/)*action\.ya?ml$/;
+/** True when `file` (repo-relative, '/'-separated) is a local composite action. */
+function isCompositeActionFile(file) {
+    return COMPOSITE_ACTION_PATH.test(file.split('\\').join('/'));
+}
+const DOWNLOAD_COMMAND = /(?:^|[\s;&|(`])(?:curl|wget|Invoke-WebRequest|iwr|Start-BitsTransfer)(?=\s)/i;
+const OUTPUT_FLAG = /\s(?:-[A-Za-z]*o|--output|-O|--output-document|-OutFile|-Destination)(?:=|\s+)["']?([^\s"';&|)]+)/;
+const URL_IN_TEXT = /https?:\/\/[^\s"'|;&)]+/;
+const INTERPRETERS = new Set([
+    'sh', 'bash', 'zsh', 'dash', 'ksh', 'source', '.', 'python', 'python3', 'node', 'perl', 'ruby',
+    'pwsh', 'powershell', 'iex',
+]);
+function baseName(path) {
+    const clean = path.replace(/["']/g, '').replace(/[?#].*$/, '');
+    const parts = clean.split(/[\\/]/);
+    return parts[parts.length - 1] ?? '';
+}
+/** File name a download command writes to, or null when it streams to stdout. */
+function downloadTarget(segment) {
+    const out = OUTPUT_FLAG.exec(segment);
+    if (out) {
+        const target = out[1];
+        if (target === '-' || target.startsWith('-'))
+            return null;
+        return baseName(target);
+    }
+    // `wget URL` and `curl -O URL` save under the URL's own file name.
+    const isWget = /(?:^|\s)wget\s/i.test(segment);
+    const remoteName = /\s(?:-O|--remote-name)(?=\s)/.test(segment);
+    if (!isWget && !remoteName)
+        return null;
+    const url = URL_IN_TEXT.exec(segment);
+    if (!url)
+        return null;
+    const name = baseName(url[0]);
+    return name === '' ? null : name;
+}
+/** True when a command segment executes (or marks executable) `target`. */
+function executes(segment, target) {
+    const tokens = segment
+        .trim()
+        .split(/\s+/)
+        .map((t) => t.replace(/^["'(]+|["')]+$/g, ''))
+        .filter((t) => t !== '');
+    while (tokens[0] === 'sudo' || tokens[0] === 'run:' || tokens[0] === '-' || /^[A-Z_][A-Z0-9_]*=/.test(tokens[0] ?? '')) {
+        tokens.shift();
+    }
+    const [head, ...rest] = tokens;
+    if (head === undefined)
+        return false;
+    const matchesTarget = (token) => baseName(token) === target;
+    // ./install.sh, $RUNNER_TEMP/install.sh, /tmp/install.sh
+    if (head.includes('/') && matchesTarget(head))
+        return true;
+    if (INTERPRETERS.has(head.toLowerCase())) {
+        return rest.some((t) => !t.startsWith('-') && matchesTarget(t));
+    }
+    if (head === 'chmod') {
+        return rest.some((t) => (/x/.test(t) || /^[0-7]*[1357][0-7]*$/.test(t)) && !matchesTarget(t)) && rest.some(matchesTarget);
+    }
+    return false;
+}
+/**
+ * Flags a local composite action (`.github/actions/<name>/action.yml`) that
+ * downloads a file and later executes it — the two-step form of
+ * `curl … | bash` (`curl -o x.sh URL && bash x.sh`, `wget URL; ./x.sh`,
+ * `chmod +x x.sh`). The finding is reported on the executing line.
+ */
+function scanCompositeActionDownloads(file, lines) {
+    const findings = [];
+    const downloaded = new Set();
+    for (const { line, text } of lines) {
+        const segments = text.split(/&&|\|\||;|\|/);
+        for (const segment of segments) {
+            if (DOWNLOAD_COMMAND.test(segment)) {
+                const target = downloadTarget(segment);
+                if (target)
+                    downloaded.add(target);
+                continue;
+            }
+            const hit = [...downloaded].find((target) => executes(segment, target));
+            if (hit === undefined)
+                continue;
+            findings.push({
+                file,
+                line,
+                rule: 'composite-download-exec',
+                severity: 'critical',
+                message: `Composite action executes downloaded script '${hit}'`,
+                snippet: snippetOf(text),
+            });
+            break;
         }
     }
     return findings;
@@ -105300,7 +105646,131 @@ function renderFindingsSummaryMarkdown(findings, maxRows = 50) {
     return lines.join('\n');
 }
 
+;// CONCATENATED MODULE: ./src/scan-ignore.ts
+
+
+
+
+/**
+ * Reviewed suppressions for malware-scanner false positives.
+ *
+ * Every entry names one rule and one file (or directory, with a trailing
+ * `/`), and must carry a human-written `reason` and an `expires` date. An
+ * entry stops suppressing once its expiry date has passed, so a suppression
+ * is re-reviewed rather than silently living forever. The file is optional;
+ * when it is absent nothing is suppressed.
+ */
+const DEFAULT_SCAN_IGNORE_PATH = '.github/splitstream-scan-ignore.yml';
+class ScanIgnoreError extends Error {
+    constructor(message, options) {
+        super(message, options);
+        this.name = 'ScanIgnoreError';
+    }
+}
+const isoDate = schemas_string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'expires must be a YYYY-MM-DD date')
+    .refine((value) => {
+    const ms = Date.parse(`${value}T00:00:00Z`);
+    return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === value;
+}, 'expires must be a real calendar date');
+const ScanIgnoreEntrySchema = strictObject({
+    rule: schemas_string().trim().min(1, 'rule is required'),
+    path: schemas_string()
+        .trim()
+        .min(1, 'path is required')
+        .refine((p) => !p.includes('*'), 'path must be a literal file or directory/ path, not a glob'),
+    line: schemas_number().int().positive().optional(),
+    reason: schemas_string().trim().min(10, 'reason must explain why the finding is a false positive (10+ chars)'),
+    expires: isoDate,
+});
+const ScanIgnoreConfigSchema = strictObject({
+    version: literal(1).optional(),
+    ignores: src_array(ScanIgnoreEntrySchema),
+});
+/** Parses and validates ignore-config YAML text. Throws ScanIgnoreError. */
+function parseScanIgnoreConfig(text, source = DEFAULT_SCAN_IGNORE_PATH) {
+    let raw;
+    try {
+        raw = (0,dist/* parse */.qg)(text);
+    }
+    catch (err) {
+        throw new ScanIgnoreError(`${source}: invalid YAML: ${err.message}`, { cause: err });
+    }
+    if (raw === null || raw === undefined)
+        return { ignores: [] };
+    const parsed = ScanIgnoreConfigSchema.safeParse(raw);
+    if (!parsed.success) {
+        const detail = parsed.error.issues
+            .map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`)
+            .join('; ');
+        throw new ScanIgnoreError(`${source}: invalid scan ignore config: ${detail}`);
+    }
+    return parsed.data;
+}
+/**
+ * Loads the ignore config from `rootDir/relPath`. Returns an empty config
+ * when the file does not exist; an invalid file throws ScanIgnoreError.
+ */
+function loadScanIgnoreConfig(rootDir, relPath = DEFAULT_SCAN_IGNORE_PATH) {
+    const full = (0,external_node_path_namespaceObject.join)(rootDir, relPath);
+    if (!(0,external_node_fs_namespaceObject.existsSync)(full))
+        return { ignores: [] };
+    return parseScanIgnoreConfig((0,external_node_fs_namespaceObject.readFileSync)(full, 'utf8'), relPath);
+}
+/** True once `entry.expires` (inclusive, UTC) is in the past. */
+function isExpired(entry, now = new Date()) {
+    const endOfDay = Date.parse(`${entry.expires}T00:00:00Z`) + 24 * 60 * 60 * 1000;
+    return now.getTime() >= endOfDay;
+}
+function entryMatches(entry, finding) {
+    if (entry.rule !== finding.rule)
+        return false;
+    if (entry.line !== undefined && entry.line !== finding.line)
+        return false;
+    const path = entry.path.replace(/^\.\//, '');
+    return path.endsWith('/') ? finding.file.startsWith(path) : finding.file === path;
+}
+/**
+ * Removes findings covered by an active (unexpired) entry. Expired entries
+ * are returned so callers can warn about them; their findings are kept.
+ * Scanner bound findings (`scan-limit` / `scan-timeout`) are suppressible
+ * like any other rule.
+ */
+function applyScanIgnores(findings, config, now = new Date()) {
+    const active = config.ignores.filter((entry) => !isExpired(entry, now));
+    const expired = config.ignores.filter((entry) => isExpired(entry, now));
+    const used = new Set();
+    const kept = [];
+    const suppressed = [];
+    for (const finding of findings) {
+        const entry = active.find((candidate) => entryMatches(candidate, finding));
+        if (entry === undefined) {
+            kept.push(finding);
+            continue;
+        }
+        used.add(entry);
+        suppressed.push({ finding, entry });
+    }
+    return {
+        findings: kept,
+        suppressed,
+        expired,
+        unused: active.filter((entry) => !used.has(entry)),
+    };
+}
+/** One-line messages describing suppressions and stale entries for logs. */
+function describeScanIgnores(result) {
+    const info = result.suppressed.map(({ finding, entry }) => `suppressed ${finding.file}:${finding.line} ${finding.rule} until ${entry.expires}: ${entry.reason}`);
+    const warnings = [
+        ...result.expired.map((entry) => `scan ignore entry for ${entry.rule} in ${entry.path} expired on ${entry.expires}; ` +
+            `it no longer suppresses anything — re-review it or remove it`),
+        ...result.unused.map((entry) => `scan ignore entry for ${entry.rule} in ${entry.path} matched no finding; consider removing it`),
+    ];
+    return { info, warnings };
+}
+
 ;// CONCATENATED MODULE: ./src/index.ts
+
 
 
 
@@ -105385,7 +105855,13 @@ async function main() {
     }
     // --- malware protection scan ---
     if (malwareScan) {
-        const findings = scanDirectory(external_node_process_default().cwd());
+        const ignoreResult = applyScanIgnores(scanDirectory(external_node_process_default().cwd()), loadScanIgnoreConfig(external_node_process_default().cwd()));
+        const { info: ignoreInfo, warnings: ignoreWarnings } = describeScanIgnores(ignoreResult);
+        for (const line of ignoreInfo)
+            info(line);
+        for (const line of ignoreWarnings)
+            core_warning(line);
+        const findings = ignoreResult.findings;
         for (const finding of findings) {
             const line = formatFinding(finding);
             if (isBlocking(finding))
@@ -105574,7 +106050,23 @@ async function main() {
         ])
             .addRaw('Add them to the registry before the next cycle to be paid.');
     }
+    const uniqueWarnings = deduplicateWarnings(warnings);
+    if (uniqueWarnings.length > 0) {
+        summary.addHeading('Ingestion warnings').addList(uniqueWarnings);
+    }
     await summary.write();
+}
+/** Deduplicates ingestion warning strings while preserving first-seen order. */
+function deduplicateWarnings(warnings) {
+    const seen = new Set();
+    const unique = [];
+    for (const warning of warnings) {
+        if (!seen.has(warning)) {
+            seen.add(warning);
+            unique.push(warning);
+        }
+    }
+    return unique;
 }
 async function run() {
     try {
@@ -105588,3 +106080,5 @@ async function run() {
 }
 void run();
 
+var __webpack_exports__deduplicateWarnings = __webpack_exports__.G;
+export { __webpack_exports__deduplicateWarnings as deduplicateWarnings };

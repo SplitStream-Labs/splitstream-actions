@@ -1,6 +1,7 @@
 import * as core from '@actions/core';
 import process from 'node:process';
 import { formatFinding, isBlocking, renderFindingsSummaryMarkdown, scanDirectory } from './scanner.js';
+import { applyScanIgnores, describeScanIgnores, loadScanIgnoreConfig } from './scan-ignore.js';
 
 /**
  * Standalone runner for the malware scanner.
@@ -13,7 +14,13 @@ import { formatFinding, isBlocking, renderFindingsSummaryMarkdown, scanDirectory
  * (`core.summary`) so reviewers see them on the run page.
  */
 const root = process.argv[2] ?? process.cwd();
-const findings = scanDirectory(root);
+// Reviewed false positives live in .github/splitstream-scan-ignore.yml; each
+// entry needs a reason and an expiry date, and expired entries stop applying.
+const ignoreResult = applyScanIgnores(scanDirectory(root), loadScanIgnoreConfig(root));
+const { info: ignoreInfo, warnings: ignoreWarnings } = describeScanIgnores(ignoreResult);
+for (const line of ignoreInfo) console.log(line);
+for (const line of ignoreWarnings) console.log(`::warning title=scan-ignore::${line}`);
+const findings = ignoreResult.findings;
 const blocking = findings.filter(isBlocking);
 
 for (const finding of findings) {

@@ -80,4 +80,31 @@ describe('findMergedPullRequests GraphQL search', () => {
       ),
     ).rejects.toThrow(IngestError);
   });
+
+  it('keeps a merged PR that was a draft (isDraft is not consulted)', async () => {
+    const graphql = vi.fn().mockResolvedValueOnce({
+      search: {
+        pageInfo: { hasNextPage: false, endCursor: null },
+        nodes: [
+          {
+            number: 21,
+            title: 'Draft PR',
+            body: 'Closes #5',
+            isDraft: true,
+            mergedAt: '2026-01-02T00:00:00Z',
+            updatedAt: '2026-01-02T00:00:00Z',
+            author: { login: 'carol' },
+          },
+        ],
+      },
+    });
+    const octokit = { graphql, rest: { pulls: { list: vi.fn() } } } as unknown as Octokit;
+    const { prs, warnings } = await findMergedPullRequests(
+      octokit,
+      [{ owner: 'org', name: 'repo' }],
+      '2026-01-01T00:00:00Z',
+    );
+    expect(warnings).toEqual([]);
+    expect(prs.map((p) => [p.number, p.author])).toEqual([[21, 'carol']]);
+  });
 });
