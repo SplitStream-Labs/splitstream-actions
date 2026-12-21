@@ -104,7 +104,36 @@ export async function findMergedPullRequests(
     );
   }
 
-  for (const { owner, name: repo } of repos) {
+  for (const { owner: rawOwner, name: rawRepo } of repos) {
+    let owner = rawOwner;
+    let repo = rawRepo;
+
+    if (typeof octokit.rest.repos?.get === 'function') {
+      try {
+        const { data: repoData } = await octokit.rest.repos.get({ owner: rawOwner, repo: rawRepo });
+        if (repoData?.owner?.login && repoData?.name) {
+          if (repoData.owner.login !== rawOwner || repoData.name !== rawRepo) {
+            warnings.push(
+              `repository ${rawOwner}/${rawRepo} moved to ${repoData.owner.login}/${repoData.name}; using canonical location`,
+            );
+            owner = repoData.owner.login;
+            repo = repoData.name;
+          }
+        }
+      } catch (err) {
+        const status = (err as { status?: number })?.status;
+        if (status === 404) {
+          throw new IngestError(
+            `repository ${rawOwner}/${rawRepo} was not found (deleted or transferred without redirect)`,
+            { cause: err },
+          );
+        }
+        throw new IngestError(
+          `failed to resolve repository ${rawOwner}/${rawRepo}: ${describeError(err)}`,
+          { cause: err },
+        );
+      }
+    }
     // GitHub's list endpoint cannot filter by merged_at, so narrow the crawl
     // by ordering: sort by updated_at descending and stop paging once a whole
     // page was last updated before the window. That is safe because merging
