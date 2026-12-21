@@ -328,7 +328,25 @@ async function main(): Promise<void> {
       .addRaw('Add them to the registry before the next cycle to be paid.');
   }
 
+  const uniqueWarnings = deduplicateWarnings(warnings);
+  if (uniqueWarnings.length > 0) {
+    summary.addHeading('Ingestion warnings').addList(uniqueWarnings);
+  }
+
   await summary.write();
+}
+
+/** Deduplicates ingestion warning strings while preserving first-seen order. */
+export function deduplicateWarnings(warnings: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const unique: string[] = [];
+  for (const warning of warnings) {
+    if (!seen.has(warning)) {
+      seen.add(warning);
+      unique.push(warning);
+    }
+  }
+  return unique;
 }
 
 async function run(): Promise<void> {
