@@ -325,4 +325,27 @@ describe('countIssuesByContributor', () => {
       /no issues were closed this cycle/,
     );
   });
+
+  it('isolates same issue numbers across different repositories and owners (composite key)', () => {
+    const attribution = countIssuesByContributor(
+      [
+        contribution({ owner: 'org-a', repo: 'repo-one', issueNumber: 12 }),
+        contribution({ owner: 'org-a', repo: 'repo-two', issueNumber: 12 }),
+        contribution({ owner: 'org-b', repo: 'repo-one', issueNumber: 12 }),
+      ],
+      REGISTRY,
+    );
+    expect(attribution.countsByGithub.get('octocat')).toBe(3);
+
+    // Different contributors closing issue #12 in different repos both get credited
+    const multiAuthor = countIssuesByContributor(
+      [
+        contribution({ owner: 'org-a', repo: 'repo-one', prAuthor: 'octocat', issueNumber: 12 }),
+        contribution({ owner: 'org-a', repo: 'repo-two', prAuthor: 'some-dev', issueNumber: 12 }),
+      ],
+      REGISTRY,
+    );
+    expect(multiAuthor.countsByGithub.get('octocat')).toBe(1);
+    expect(multiAuthor.countsByGithub.get('some-dev')).toBe(1);
+  });
 });
