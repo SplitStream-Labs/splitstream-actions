@@ -104911,9 +104911,30 @@ function describeRelayError(err) {
     return err instanceof Error ? err.message : String(err);
 }
 
+;// CONCATENATED MODULE: external "node:child_process"
+const external_node_child_process_namespaceObject = __WEBPACK_EXTERNAL_createRequire(import.meta.url)("node:child_process");
 ;// CONCATENATED MODULE: ./src/scanner.ts
 
 
+
+/** Registries a committed `.npmrc` may point at without a finding. */
+const DEFAULT_ALLOWED_REGISTRY_HOSTS = [
+    'registry.npmjs.org',
+    'registry.yarnpkg.com',
+    'npm.pkg.github.com',
+];
+/**
+ * Files whose contents are expected to be full of hashes (integrity
+ * checksums), so entropy detection is skipped for them.
+ */
+const ENTROPY_SKIP_FILES = new Set([
+    'package-lock.json',
+    'npm-shrinkwrap.json',
+    'yarn.lock',
+    'pnpm-lock.yaml',
+    'Cargo.lock',
+    'go.sum',
+]);
 const DEFAULT_IGNORE = [
     '.git/',
     'node_modules/',
@@ -104921,6 +104942,7 @@ const DEFAULT_IGNORE = [
     'target/',
     'src/scanner.ts',
     'test/scanner.test.ts',
+    'test/scanner-extensions.test.ts',
     'test/fixtures/',
 ];
 const SCAN_RULES = [
@@ -105009,6 +105031,100 @@ const SCAN_RULES = [
         pattern: /\b(?:password|passwd|api[_-]?key|secret[_-]?key|access[_-]?token)\s*[:=]\s*['"][^'"]{8,}['"]/i,
     },
 ];
+/** Shannon entropy of a string, in bits per character. */
+function shannonEntropy(value) {
+    if (value.length === 0)
+        return 0;
+    const counts = new Map();
+    for (const ch of value)
+        counts.set(ch, (counts.get(ch) ?? 0) + 1);
+    let entropy = 0;
+    for (const count of counts.values()) {
+        const p = count / value.length;
+        entropy -= p * Math.log2(p);
+    }
+    return entropy;
+}
+const HEX_TOKEN = /^[0-9a-fA-F]+$/;
+// '/' is deliberately excluded so URL paths split into short segments.
+const BASE64_TOKEN = /[A-Za-z0-9+_-]{32,}={0,2}/g;
+/** Minimum entropy (bits/char) for a base64-ish token of 32+ chars. */
+const BASE64_ENTROPY_THRESHOLD = 4.5;
+/**
+ * Hex blobs look identical to hashes (commit SHAs, WASM/Merkle digests), so
+ * they are only flagged on a line that also names a credential.
+ */
+const HEX_MIN_LENGTH = 32;
+const HEX_ENTROPY_THRESHOLD = 3.0;
+const CREDENTIAL_KEYWORD = /(?:secret|passw(?:or)?d|api[_-]?key|private[_-]?key|token|credential|auth)/i;
+/**
+ * Returns the first long, random-looking base64 or hex token on a line, or
+ * undefined. Credentials that match no fixed token pattern are still
+ * statistically random; plain identifiers, words, and paths are not.
+ */
+function findHighEntropyToken(line) {
+    BASE64_TOKEN.lastIndex = 0;
+    let match;
+    while ((match = BASE64_TOKEN.exec(line)) !== null) {
+        const token = match[0].replace(/=+$/, '');
+        if (HEX_TOKEN.test(token)) {
+            if (token.length >= HEX_MIN_LENGTH &&
+                CREDENTIAL_KEYWORD.test(line) &&
+                shannonEntropy(token) >= HEX_ENTROPY_THRESHOLD) {
+                return token;
+            }
+            continue;
+        }
+        // Require mixed character classes so long identifiers/paths do not match.
+        const classes = Number(/[a-z]/.test(token)) + Number(/[A-Z]/.test(token)) + Number(/[0-9]/.test(token));
+        if (classes < 3)
+            continue;
+        if (shannonEntropy(token) >= BASE64_ENTROPY_THRESHOLD)
+            return token;
+    }
+    return undefined;
+}
+const NPMRC_REGISTRY_LINE = /^\s*(?:@[^:\s]+:)?registry\s*=\s*(\S+)/i;
+/**
+ * Flags `.npmrc` registry overrides that point at a host outside the
+ * allowlist: a committed `.npmrc` silently redirects every `npm install`.
+ */
+function scanNpmrc(file, content, allowedHosts = DEFAULT_ALLOWED_REGISTRY_HOSTS) {
+    const allowed = new Set(allowedHosts.map((h) => h.toLowerCase()));
+    const findings = [];
+    const lines = content.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        if (/^\s*[#;]/.test(line))
+            continue;
+        const match = NPMRC_REGISTRY_LINE.exec(line);
+        if (!match)
+            continue;
+        let host;
+        try {
+            host = new URL(match[1]).hostname.toLowerCase();
+        }
+        catch {
+            host = '';
+        }
+        if (host !== '' && allowed.has(host))
+            continue;
+        findings.push({
+            file,
+            line: i + 1,
+            rule: 'npmrc-unknown-registry',
+            severity: 'high',
+            message: host
+                ? `.npmrc registry override points to unknown host "${host}"`
+                : '.npmrc registry override is not a valid URL',
+            snippet: snippetOf(line),
+        });
+    }
+    return findings;
+}
+function isNpmrc(file) {
+    return (0,external_node_path_namespaceObject.basename)(file) === '.npmrc';
+}
 function snippetOf(line) {
     const trimmed = line.trim();
     return trimmed.length > 160 ? `${trimmed.slice(0, 157)}...` : trimmed;
@@ -105027,6 +105143,7 @@ function scanText(file, content, options = {}) {
     const maxScanMs = options.maxScanMsPerFile ?? 1_000;
     const now = options.now ?? Date.now;
     const deadline = now() + maxScanMs;
+    const checkEntropy = (options.entropy ?? true) && !ENTROPY_SKIP_FILES.has((0,external_node_path_namespaceObject.basename)(file));
     const findings = [];
     const lines = content.split(/\r?\n/);
     for (let i = 0; i < lines.length; i++) {
@@ -105069,7 +105186,22 @@ function scanText(file, content, options = {}) {
                 snippet: snippetOf(line),
             });
         }
+        if (checkEntropy) {
+            const token = findHighEntropyToken(line);
+            if (token !== undefined) {
+                findings.push({
+                    file,
+                    line: i + 1,
+                    rule: 'high-entropy-string',
+                    severity: 'medium',
+                    message: `High-entropy string (${token.length} chars) may be a hardcoded credential`,
+                    snippet: snippetOf(line),
+                });
+            }
+        }
     }
+    if (isNpmrc(file))
+        findings.push(...scanNpmrc(file, content, options.allowedRegistryHosts));
     return findings;
 }
 function isIgnored(relPath, ignores) {
@@ -105110,11 +105242,94 @@ function scanDirectory(rootDir, options = {}) {
     walk(rootDir);
     return findings;
 }
+/**
+ * Parses `git log -p --unified=0` output into the lines each commit added,
+ * keyed by commit and file with their new-file line numbers.
+ */
+function parseGitLogPatch(output) {
+    const chunks = [];
+    let commit = '';
+    let current;
+    let nextLine = 0;
+    for (const raw of output.split('\n')) {
+        const commitMatch = /^commit ([0-9a-f]{7,64})\b/.exec(raw);
+        if (commitMatch) {
+            commit = commitMatch[1];
+            current = undefined;
+            continue;
+        }
+        if (raw.startsWith('diff --git ')) {
+            current = undefined;
+            continue;
+        }
+        if (raw.startsWith('+++ ')) {
+            const path = raw.slice(4);
+            if (path === '/dev/null') {
+                current = undefined;
+                continue;
+            }
+            current = { commit, file: path.replace(/^b\//, ''), lines: [] };
+            chunks.push(current);
+            continue;
+        }
+        const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(raw);
+        if (hunk) {
+            nextLine = Number(hunk[1]);
+            continue;
+        }
+        if (current && raw.startsWith('+')) {
+            current.lines.push({ line: nextLine, text: raw.slice(1) });
+            nextLine++;
+        }
+    }
+    return chunks;
+}
+/**
+ * Scans every line ever added in git history, so a secret that was committed
+ * and later deleted is still reported. Each finding carries the commit that
+ * introduced it. Ignored paths and the usual bounds apply.
+ */
+function scanGitHistory(repoDir, options = {}) {
+    const ignores = [...DEFAULT_IGNORE, ...(options.ignore ?? [])];
+    const output = execFileSync('git', [
+        '-C',
+        repoDir,
+        'log',
+        '-p',
+        '--no-color',
+        '--no-ext-diff',
+        '--no-renames',
+        '--unified=0',
+        '--format=commit %H',
+        options.range ?? '--all',
+    ], { encoding: 'utf8', maxBuffer: options.maxBuffer ?? 256 * 1024 * 1024 });
+    const findings = [];
+    const seen = new Set();
+    // git log is newest-first; walk oldest-first so each leak is reported once,
+    // at the commit that introduced it.
+    for (const chunk of parseGitLogPatch(output).reverse()) {
+        if (isIgnored(chunk.file, ignores))
+            continue;
+        for (const { line, text } of chunk.lines) {
+            if (text.includes('\u0000'))
+                continue;
+            for (const finding of scanText(chunk.file, text, options)) {
+                const key = `${finding.file}\u0000${finding.rule}\u0000${text.trim()}`;
+                if (seen.has(key))
+                    continue;
+                seen.add(key);
+                findings.push({ ...finding, line, commit: chunk.commit });
+            }
+        }
+    }
+    return findings;
+}
 function isBlocking(finding) {
     return finding.severity === 'high' || finding.severity === 'critical';
 }
 function formatFinding(finding) {
-    return `${finding.file}:${finding.line} [${finding.severity}] ${finding.rule}: ${finding.message}`;
+    const at = finding.commit ? ` (commit ${finding.commit.slice(0, 12)})` : '';
+    return `${finding.file}:${finding.line}${at} [${finding.severity}] ${finding.rule}: ${finding.message}`;
 }
 /** Escapes a value for safe inclusion in a markdown table cell. */
 function escapeTableCell(value) {

@@ -6,7 +6,12 @@ One workflow run closes one cycle. Everything below happens inside
 0. **Malware scan**. Unless `malware_scan=false`, `scanDirectory()`
    (`src/scanner.ts`) walks the checked-out repo and flags leaked keys,
    download-and-run shell lines, reverse shells, cryptominers, obfuscated
-   `eval`, remote code loading, and Unicode bidi-control characters. High and
+   `eval`, remote code loading, Unicode bidi-control characters, committed
+   `.npmrc` files whose `registry=` / `@scope:registry=` points at a host other
+   than `registry.npmjs.org`, `registry.yarnpkg.com`, or `npm.pkg.github.com`
+   (high), and long high-entropy strings (medium; base64-like tokens of 32+
+   chars with ≥ 4.5 bits/char, or 32+ char hex next to a credential keyword;
+   lockfiles are skipped). High and
    critical findings are errors and fail the run before anything is computed;
    low and medium findings are warnings. A markdown table of findings is
    written to the job summary so reviewers see them on the run page. Matching

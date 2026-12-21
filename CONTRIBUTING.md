@@ -71,6 +71,9 @@ npm run typecheck   # strict TS, no implicit any
 npm test            # vitest — unit tests always run
 npm run build       # ncc bundles dist/index.js and dist/scan/index.js
 npm run scan        # malware scan of the checkout — CI runs this on every PR
+npm run scan -- --history            # also scan every line ever added in git history
+npm run scan -- --history=main..HEAD # limit the history scan to a revision range
+npm run scan -- --sarif scan.sarif   # write findings as SARIF 2.1.0 for GitHub code scanning
 
 cargo test --workspace   # contract unit tests (incl. cross-language Merkle golden)
 cargo fmt --all -- --check

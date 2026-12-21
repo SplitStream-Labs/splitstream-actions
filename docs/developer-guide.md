@@ -57,6 +57,23 @@ the oracle self-verification check and `parseCycleInfo` — which run under plai
 `npm test` against stubbed RPC servers; only the testnet blocks in that file are
 gated.
 
+## Running the malware scanner locally
+
+`npm run scan` (after `npm run scan:build`) scans the working tree. Extra flags:
+
+| Flag | Effect |
+| --- | --- |
+| `--history` | Also scans every line ever added in git history (all refs), so a secret committed and later deleted is still reported, tagged with the commit that introduced it. |
+| `--history=<range>` | Limits the history scan to a `git log` revision range, e.g. `main..HEAD`. |
+| `--sarif <file>` | Writes findings as SARIF 2.1.0. Upload it with `github/codeql-action/upload-sarif` to show findings as code-scanning alerts on pull requests. |
+
+Example: `npm run scan -- --history --sarif scan.sarif`.
+
+A committed `.npmrc` whose registry points at a host outside
+`registry.npmjs.org`, `registry.yarnpkg.com`, and `npm.pkg.github.com` is a
+high-severity finding. Long high-entropy strings are medium-severity
+warnings.
+
 ## Verifying the Merkle implementation
 
 This is the check that matters most: `src/merkle.ts` must produce the same bytes
