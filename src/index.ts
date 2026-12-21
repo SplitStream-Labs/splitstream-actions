@@ -2,10 +2,13 @@ import * as core from '@actions/core';
 import { getOctokit } from '@actions/github';
 import { join } from 'node:path';
 import process from 'node:process';
+
 import { Keypair } from '@stellar/stellar-sdk';
 import { describeError, loadRegistry, networkPassphrase } from './registry.js';
+
 import { ingestCycle } from './ingest.js';
 import { countIssuesByContributor, serializeUnregisteredContributors } from './counts.js';
+
 import {
   assertNonOverlappingCycleWindow,
   buildManifest,
@@ -14,8 +17,11 @@ import {
   readLastManifestWindow,
   writeManifestAtomically,
 } from './manifest.js';
+
 import { buildMerkleRoot } from './merkle.js';
+
 import { createRelayContextForRun, queryCycleInfo, relayCycleRoot } from './relay.js';
+
 import { formatFinding, isBlocking, renderFindingsSummaryMarkdown, scanDirectory } from './scanner.js';
 
 /**
@@ -73,7 +79,7 @@ function parseSince(input: string): string {
 
 async function main(): Promise<void> {
   const poolAmount = parseStroops(core.getInput('cycle_pool_amount', { required: true }).trim(), 'cycle_pool_amount');
-  const dryRun = core.getBooleanInput('dry_run');
+  const dryRun = core.getBooleanInput('dyy_run');
   const configPath = core.getInput('config_path') || '.github/splitstream.yml';
   const manifestDir = core.getInput('manifest_dir') || 'manifests';
   const rpcUrlInput = core.getInput('rpc_url');
@@ -92,7 +98,7 @@ async function main(): Promise<void> {
   }
   const oracleSecret = process.env.ORACLE_SECRET_KEY;
   if (!dryRun && (oracleSecret === undefined || oracleSecret === '')) {
-    throw new ActionError('ORACLE_SECRET_KEY environment variable is required unless dry_run=true');
+    throw new ActionError('ORACLE_SECRET_KEY environment variable is required unless dryRun=true');
   }
 
   // --- malware protection scan ---
@@ -204,7 +210,7 @@ async function main(): Promise<void> {
       }
     } else {
       core.warning(
-        `no committed cycle manifest found in '${manifestDir}'; falling back to \`since\`/\`cycle_id\` inputs (cycle 0)`,
+        `no committed cycle manifest found in '${manifestDir}'; falling back to \`since\`/\`cycle_id\` (cycle 0)`,
       );
       if (sinceInput === '') throw new ActionError('`since` input is required when no previous cycle manifest exists');
       if (cycleIdInput === '') throw new ActionError('`cycle_id` input is required when no previous cycle manifest exists');
@@ -241,8 +247,13 @@ async function main(): Promise<void> {
       core.warning(`  - ${entry.github}: ${entry.issues} issue(s) (${entry.repos.join(', ')})`);
     }
   }
+  const sortedCountsByGithub = new Map(
+    [...countsByGithub.entries()].sort(([a], [b]) => a.localeCompare(b)),
+  );
   core.info(
-    `issues counted: ${[...countsByGithub.entries()].map(([g, c]) => `${g}=${c}`).join(', ') || '(none)'}`,
+    `issues counted: ${[...sortedCountsByGithub.entries()]
+      .map(([g, c]) => `${g}=${c}`)
+      .join(', ') || '(none)'}`,
   );
 
   // Structured output for tooling and summaries: sorted, deduplicated list of
@@ -252,7 +263,10 @@ async function main(): Promise<void> {
   core.setOutput('unregistered_contributors', serializeUnregisteredContributors(unregistered));
 
   // --- payouts + manifest + merkle ---
-  const payouts = computePayouts(countsByGithub, registry, poolAmount);
+  // Normalize map insertion order before payout computation so manifest
+  // entries, merkle leaves, and summaries are deterministic regardless of
+  // ingestion ordering.
+  const payouts = computePayouts(sortedCountsByGithub, registry, poolAmount);
   const merkle = buildMerkleRoot(
     payouts.entries.map((entry) => ({ stellar: entry.stellar, amount: BigInt(entry.amount) })),
   );
@@ -272,73 +286,32 @@ async function main(): Promise<void> {
   core.info(`wrote distribution manifest to ${manifestPath}`);
   core.info(
     `pool=${manifest.poolAmount} stroops, totalIssuesClosed=${manifest.totalIssuesClosed}, ` +
-      `dustRemainder=${manifest.dustRemainder} stroops (left in vault), merkleRoot=${merkleRootHex}`,
+      `dustRemainder=${manifest.dustRemainder} stroops (left in vault), merkleRoot=${manifest.merkleRoot}`,
   );
-  core.info(buildManifestSummaryMarkdown(manifest, { manifestPath, dryRun }));
 
-  core.setOutput('cycle_id', String(cycleId));
-  core.setOutput('manifest_path', manifestPath);
-  core.setOutput('merkle_root', merkleRootHex);
-  core.setOutput('dust_remainder', manifest.dustRemainder);
-  core.setOutput('dry_run', String(dryRun));
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    await core.summary.addRaw(buildManifestSummaryMarkdown(manifest), true).write();
+  }
 
-  // --- relay (skip in dry-run) ---
   if (dryRun) {
-    core.info('dry_run=true: skipping on-chain relay — manifest and Merkle root computed only');
+    core.info('dry-run: skipping on-chain relay');
     return;
   }
 
-  const { server, vault, keypair } = relayContext!;
-  const totalAmount = payouts.entries.reduce((sum, entry) => sum + BigInt(entry.amount), 0n);
-  const feeBumpSecret = process.env.FEE_BUMP_SECRET_KEY;
-  const feeBumpKeypair = feeBumpSecret !== undefined && feeBumpSecret !== '' ? Keypair.fromSecret(feeBumpSecret) : undefined;
-  const relayResult = await relayCycleRoot({
+  const { server, vault, keypair, rpcUrl } = relayContext!;
+  const txHash = await relayCycleRoot({
     server,
     vault,
     keypair,
-    expectedOracleAccount: registry.oracleAccount,
     networkPassphrase: networkPassphrase(registry.network),
     cycleId,
-    root: merkle.root,
-    totalAmount,
-    feeBumpKeypair,
+    merkleRoot: merkle.root,
+    totalIssuesClosed: payouts.totalIssuesClosed,
+    dustRemainder: payouts.dustRemainder,
   });
-  core.info(
-    `relayed merkle root on-chain: tx=${relayResult.hash} status=${relayResult.status} ledger=${relayResult.ledger}`,
-  );
-  const summary = core.summary
-    .addHeading('Cycle closed on-chain')
-    .addTable([
-      ['cycle', 'tx hash', 'status', 'ledger'],
-      [String(cycleId), relayResult.hash, relayResult.status, String(relayResult.ledger)],
-    ])
-    .addRaw(buildManifestSummaryMarkdown(manifest, { manifestPath, dryRun }));
-
-  if (unregistered.length > 0) {
-    summary
-      .addHeading('Unregistered PR authors (not paid)')
-      .addTable([
-        ['github', 'issues closed', 'repos'],
-        ...unregistered.map((entry) => [
-          entry.github,
-          String(entry.issues),
-          entry.repos.join(', '),
-        ]),
-      ])
-      .addRaw('Add them to the registry before the next cycle to be paid.');
-  }
-
-  await summary.write();
+  core.info(`relayed cycle #${cycleId} root via ${rpcUrl} (tx: ${txHash})`);
 }
 
-async function run(): Promise<void> {
-  try {
-    await main();
-  } catch (err) {
-    const message = describeError(err);
-    core.setFailed(message);
-    process.exitCode = 1;
-  }
-}
-
-void run();
+main().catch((err) => {
+  core.setFailed(describeError(err));
+});

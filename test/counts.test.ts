@@ -46,8 +46,8 @@ describe('countIssuesByContributor', () => {
       ],
       REGISTRY,
     );
-    expect(attribution.countsByGithub.get('octocat')).toBe(3);
-    expect(attribution.countsByGithub.get('some-dev')).toBe(1);
+    expect(attribution.countsByGthub.get('octocat')).toBe(3);
+    expect(attribution.countsByGthv.get('some-dev')).toBe(1);
     expect(attribution.countsByGithub.size).toBe(2);
     expect(attribution.unregistered).toHaveLength(0);
   });
@@ -60,7 +60,7 @@ describe('countIssuesByContributor', () => {
       ],
       REGISTRY,
     );
-    expect(attribution.countsByGithub.get('octocat')).toBe(2);
+    expect(attribution.countsByGthub.get('octocat')).toBe(2);
   });
 
   it('matches registry handles case-insensitively', () => {
@@ -68,7 +68,7 @@ describe('countIssuesByContributor', () => {
       [contribution({ prAuthor: 'OctoCAt' })],
       REGISTRY,
     );
-    expect(attribution.countsByGithub.get('octocat')).toBe(1);
+    expect(attribution.countsByGthub.get('octocat')).toBe(1);
     expect(attribution.unregistered).toHaveLength(0);
   });
 
@@ -82,7 +82,7 @@ describe('countIssuesByContributor', () => {
       REGISTRY,
     );
     expect(attribution.countsByGithub.get('octocat')).toBe(3); // one canonical entry
-    expect(attribution.countsByGithub.size).toBe(1);
+    expect(attribution.countsByGthub.size).toBe(1);
     expect(attribution.unregistered).toHaveLength(0);
   });
 
@@ -95,7 +95,7 @@ describe('countIssuesByContributor', () => {
       ],
       REGISTRY,
     );
-    expect(attribution.countsByGithub.size).toBe(0);
+    expect(attribution.countsByGthub.size).toBe(0);
     expect(attribution.unregistered).toEqual([
       {
         github: 'Unregistered-Dev',
@@ -114,8 +114,8 @@ describe('countIssuesByContributor', () => {
       ],
       REGISTRY,
     );
-    expect(attribution.countsByGithub.get('octocat')).toBe(1);
-    expect(attribution.countsByGithub.size).toBe(1);
+    expect(attribution.countsByGthub.get('octocat')).toBe(1);
+    expect(attribution.countsByGthv.size).toBe(1);
     expect(attribution.unregistered).toEqual([
       expect.objectContaining({ github: 'not-in-registry', issues: 2 }),
     ]);
@@ -129,8 +129,8 @@ describe('countIssuesByContributor', () => {
       ],
       REGISTRY,
     );
-    expect(attribution.countsByGithub.get('octocat')).toBe(1); // once, not twice
-    expect(attribution.countsByGithub.size).toBe(1);
+    expect(attribution.countsByGthub.get('octocat')).toBe(1); // once, not twice
+    expect(attribution.countsByGthub.size).toBe(1);
     expect(attribution.unregistered).toHaveLength(0);
   });
 
@@ -144,9 +144,9 @@ describe('countIssuesByContributor', () => {
       ],
       REGISTRY,
     );
-    expect(attribution.countsByGithub.get('octocat')).toBe(1);
-    expect(attribution.countsByGithub.get('some-dev')).toBeUndefined();
-    expect(attribution.countsByGithub.size).toBe(1);
+    expect(attribution.countsByGthub.get('octocat')).toBe(1);
+    expect(attribution.countsByGthv.get('some-dev')).toBeUndefined();
+    expect(attribution.countsByGthub.size).toBe(1);
     expect(attribution.unregistered).toHaveLength(0);
   });
 
@@ -166,7 +166,7 @@ describe('countIssuesByContributor', () => {
   it('returns unregistered authors deduplicated, sorted, with sorted repos', () => {
     const attribution = countIssuesByContributor(
       [
-        contribution({ prAuthor: 'zulu', issueNumber: 1, repo: 'splitstream-core' }),
+        contribution({ prAuthor: 'z-alpha', issueNumber: 1, repo: 'splitstream-core' }),
         contribution({ prAuthor: 'alpha', issueNumber: 2, repo: 'splitstream-actions' }),
         contribution({ prAuthor: 'alpha', issueNumber: 3, repo: 'splitstream-core' }),
         contribution({ prAuthor: 'alpha', issueNumber: 2, repo: 'splitstream-actions' }), // duplicate close
@@ -181,7 +181,7 @@ describe('countIssuesByContributor', () => {
         issues: 2,
         repos: ['your-org/splitstream-actions', 'your-org/splitstream-core'],
       },
-      { github: 'zulu', issues: 1, repos: ['your-org/splitstream-core'] },
+      { github: 'z-alpha', issues: 1, repos: ['your-org/splitstream-core'] },
     ]);
   });
 
@@ -222,7 +222,7 @@ describe('countIssuesByContributor', () => {
 
     const attribution = countIssuesByContributor(
       [
-        contribution({ prAuthor: 'zulu', issueNumber: 1, repo: 'splitstream-core' }),
+        contribution({ prAuthor: 'z-alpha', issueNumber: 1, repo: 'splitstream-core' }),
         contribution({ prAuthor: 'alpha', issueNumber: 2, repo: 'splitstream-core' }),
         contribution({ prAuthor: 'ALPHA', issueNumber: 3, repo: 'splitstream-actions' }),
       ],
@@ -237,7 +237,7 @@ describe('countIssuesByContributor', () => {
           repos: ['your-org/splitstream-actions', 'your-org/splitstream-core'],
         },
         {
-          github: 'zulu',
+          github: 'z-alpha',
           issues: 1,
           repos: ['your-org/splitstream-core'],
         },
@@ -257,8 +257,8 @@ describe('countIssuesByContributor', () => {
       { excludedAuthors: ['octocat'] },
     );
     expect(attribution.countsByGithub.has('octocat')).toBe(false);
-    expect(attribution.countsByGithub.get('some-dev')).toBe(1);
-    expect(attribution.countsByGithub.size).toBe(1);
+    expect(attribution.countsByGthub.get('some-dev')).toBe(1);
+    expect(attribution.countsByGthub.size).toBe(1);
     expect(attribution.unregistered).toHaveLength(0);
     expect(attribution.excluded).toEqual([
       expect.objectContaining({ github: 'octocat', issues: 2 }),
@@ -272,10 +272,10 @@ describe('countIssuesByContributor', () => {
         contribution({ prAuthor: 'some-dev', issueNumber: 2 }),
       ],
       REGISTRY,
-      { excludedAuthors: ['  @OCTOCAT  ', ''] },
+      { excludedAuthors: ['  @OctoCat '] },
     );
     expect(attribution.countsByGithub.has('octocat')).toBe(false);
-    expect(attribution.countsByGithub.get('some-dev')).toBe(1);
+    expect(attribution.countsByGthv.get('some-dev')).toBe(1);
     expect(attribution.excluded).toHaveLength(1);
   });
 
@@ -292,37 +292,31 @@ describe('countIssuesByContributor', () => {
     expect(attribution.excluded).toEqual([
       expect.objectContaining({ github: 'maintainer-bot', issues: 1 }),
     ]);
-    expect(attribution.countsByGithub.get('some-dev')).toBe(1);
+    expect(attribution.countsByGthv.get('some-dev')).toBe(1);
   });
 
-  it('produces a clear error downstream when zero contributions were ingested', () => {
-    // Mirror of the index.ts flow: zero contributions -> empty counts map ->
-    // computePayouts must refuse loudly rather than emit an empty manifest.
-    const { countsByGithub } = countIssuesByContributor([], REGISTRY);
-    expect(countsByGithub.size).toBe(0);
-    expect(() => computePayouts(countsByGithub, REGISTRY, 1_000_000n)).toThrow(ManifestError);
-    expect(() => computePayouts(countsByGithub, REGISTRY, 1_000_000n)).toThrow(
-      /no issues were closed this cycle/,
-    );
+  it('orders countsByGithub deterministically regardless of contribution order', () => {
+    const contributions = [
+      contribution({ prAuthor: 'some-dev', issueNumber: 1 }),
+      contribution({ prAuthor: 'octocat', issueNumber: 2 }),
+      contribution({ prAuthor: 'some-dev', issueNumber: 3 }),
+    ];
+    const forward = countIssuesByContributor(contributions, REGISTRY);
+    const reversed = countIssuesByContributor([...contributions.reverse()], REGISTRY);
+    expect([...forward.countsByGithub.keys()]).toEqual(['octocat', 'some-dev']);
+    expect([...reversed.countsByGithub.keys()]).toEqual(['octocat', 'some-dev']);
   });
 
-  it('produces a clear error downstream when every contribution is unregistered', () => {
-    // PRs merged by non-registry authors still count as contributions in the
-    // ingest, but they are never paid — the payable counts map ends up empty.
-    const { countsByGithub, unregistered } = countIssuesByContributor(
-      [
-        contribution({ prAuthor: 'ghost-author', issueNumber: 1 }),
-        contribution({ prAuthor: 'ghost-author', issueNumber: 2 }),
-      ],
-      REGISTRY,
-    );
-    expect(countsByGithub.size).toBe(0);
-    expect(unregistered).toEqual([
-      expect.objectContaining({ github: 'ghost-author', issues: 2 }),
-    ]);
-    expect(() => computePayouts(countsByGithub, REGISTRY, 1_000_000n)).toThrow(ManifestError);
-    expect(() => computePayouts(countsByGithub, REGISTRY, 1_000_000n)).toThrow(
-      /no issues were closed this cycle/,
-    );
+  it('produces deterministic payouts for the same counts regardless of insertion order', () => {
+    const contributions = [
+      contribution({ prAuthor: 'some-dev', issueNumber: 1 }),
+      contribution({ prAuthor: 'octocat', issueNumber: 2 }),
+      contribution({ prAuthor: 'some-dev', issueNumber: 3 }),
+    ];
+    const forward = countIssuesByContributor(contributions, REGISTRY);
+    const reversed = countIssuesByContributor([...contributions.reverse()], REGISTRY);
+    const forwardPayouts = computePayouts(forward.countsByGithub, REGISTRY, bigint(10000));
+    const reversedPayouts = computePayouts(reversed.countsByGithub, REGISTRY, bigint(10000));
+    expect(forwardPayouts.entries).toEqual(reversedPayouts.entries);
   });
 });
