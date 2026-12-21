@@ -400,6 +400,44 @@ fn challenge_window_replaces_a_root_once_before_claims() {
 }
 
 #[test]
+fn replacement_is_allowed_only_once() {
+    let t = setup();
+    let client = t.client();
+    let original = hex32(&t.env, GOLDEN3_ROOT);
+    let replacement = hex32(&t.env, GOLDEN4_ROOT);
+    let extra = hex32(
+        &t.env,
+        "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    );
+
+    t.env.ledger().set_timestamp(1_000);
+    client.post_cycle_root(&1, &original, &100);
+
+    t.env.ledger().set_timestamp(1_000 + 3_600);
+    client.challenge_and_replace_root(&1, &replacement, &50);
+
+    // A second replacement inside the open window must fail.
+    assert_eq!(
+        client.try_challenge_and_replace_root(&1, &extra, &25),
+        Err(Ok(SplitStreamError::RootAlreadyReplaced))
+    );
+
+    // The rejected replacement must not alter the stored cycle state.
+    let info = client.get_cycle_info(&1).expect("cycle posted");
+    assert_eq!(info.root, replacement);
+    assert_eq!(info.total_amount, 50);
+    assert_eq!(info.posted_at, 1_000);
+    assert!(info.replaced);
+    assert!(!info.claims_started);
+
+    // A third attempt also fails with the same documented error.
+    assert_eq!(
+        client.try_challenge_and_replace_root(&1, &original, &100),
+        Err(Ok(SplitStreamError::RootAlreadyReplaced))
+    );
+}
+
+#[test]
 fn replacement_rejects_old_root_proofs_and_accepts_new_root_proofs() {
     let t = setup();
     let client = t.client();
