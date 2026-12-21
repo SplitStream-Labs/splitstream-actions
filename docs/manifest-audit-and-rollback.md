@@ -2,7 +2,9 @@
 
 Committed manifests named manifests/cycle-<id>.json are append-only audit
 records. The highest numbered manifest supplies the next cycle ID and its
-generatedAt value supplies the next window start.
+generatedAt value supplies the next window start. To seed this trail with the
+first manifest, or restore a missing `manifests/cycle-0.json`, follow
+[Backfilling the cycle 0 manifest](./cycle-0-manifest-backfill.md).
 
 ## Preserve the audit trail
 

@@ -5,6 +5,7 @@
 - [Manifest reference](./manifest-reference.md)
 - [Registry reference](./registry-reference.md)
 - [For maintainers](./for-maintainers.md)
+- [Backfilling the cycle 0 manifest](./cycle-0-manifest-backfill.md)
 - [Running a local dry run](./local-dry-run.md)
 - [Developer guide](./developer-guide.md)
 - [Contributing](./contributing.md)

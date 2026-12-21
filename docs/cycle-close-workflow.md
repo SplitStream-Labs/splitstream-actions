@@ -57,5 +57,6 @@ The workflow requests contents: write, issues: read, and pull-requests: read.
 Keep Stellar secret keys in GitHub Secrets. Never put them in the registry,
 repository variables, logs, or committed files. The fee-bump key is optional.
 
-Related guides: relay-failure-playbook.md and
-manifest-audit-and-rollback.md.
+Related guides: [Backfilling the cycle 0 manifest](./cycle-0-manifest-backfill.md),
+[relay-failure-playbook.md](./relay-failure-playbook.md), and
+[manifest-audit-and-rollback.md](./manifest-audit-and-rollback.md).
