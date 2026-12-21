@@ -1,0 +1,13 @@
+name: Setup tool
+description: Downloads a checksum file and verifies a pinned archive without executing anything downloaded.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        curl -fsSL -o tool.tar.gz https://example.test/tool-1.2.3.tar.gz
+        curl -fsSL -o tool.sha256 https://example.test/tool-1.2.3.sha256
+        sha256sum -c tool.sha256
+        tar -xzf tool.tar.gz
+        bash ./scripts/local-setup.sh
+        echo "installed" >> "$GITHUB_STEP_SUMMARY"

@@ -16,6 +16,7 @@ import {
 import { buildMerkleRoot } from './merkle.js';
 import { createRelayContextForRun, queryCycleInfo, relayCycleRoot } from './relay.js';
 import { formatFinding, isBlocking, renderFindingsSummaryMarkdown, scanDirectory } from './scanner.js';
+import { applyScanIgnores, describeScanIgnores, loadScanIgnoreConfig } from './scan-ignore.js';
 
 /**
  * Orchestrator:
@@ -97,7 +98,11 @@ async function main(): Promise<void> {
 
   // --- malware protection scan ---
   if (malwareScan) {
-    const findings = scanDirectory(process.cwd());
+    const ignoreResult = applyScanIgnores(scanDirectory(process.cwd()), loadScanIgnoreConfig(process.cwd()));
+    const { info: ignoreInfo, warnings: ignoreWarnings } = describeScanIgnores(ignoreResult);
+    for (const line of ignoreInfo) core.info(line);
+    for (const line of ignoreWarnings) core.warning(line);
+    const findings = ignoreResult.findings;
     for (const finding of findings) {
       const line = formatFinding(finding);
       if (isBlocking(finding)) core.error(line);

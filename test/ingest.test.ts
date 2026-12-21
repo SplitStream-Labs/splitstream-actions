@@ -15,6 +15,7 @@ interface StubPr {
   merged_at: string | null;
   updated_at: string;
   user: { login: string } | null;
+  draft?: boolean;
 }
 
 function pr(number: number, mergedAt: string | null, login = 'octocat', updatedAt?: string): StubPr {
@@ -293,6 +294,14 @@ describe('findMergedPullRequests (cycle window)', () => {
     expect(outOfWindow.prs).toEqual([]);
   });
 
+  it('includes a merged PR that was a draft: draft state is ignored', async () => {
+    const draft = { ...pr(7, '2026-08-05T00:00:00Z'), draft: true };
+    const openDraft = { ...pr(8, null), draft: true }; // closed draft, never merged
+    const result = await window([draft, openDraft], '2026-08-01T00:00:00Z');
+    expect(result.prs.map((p) => p.number)).toEqual([7]);
+    expect(result.warnings).toEqual([]);
+  });
+
   it('skips closed-but-unmerged PRs', async () => {
     const result = await window([pr(1, null), pr(2, '2026-08-05T00:00:00Z')], '2026-08-01T00:00:00Z');
     expect(result.prs.map((p) => p.number)).toEqual([2]);
@@ -328,6 +337,17 @@ describe('findMergedPullRequests (cycle window)', () => {
 });
 
 describe('ingestCycle', () => {
+  it('credits issues closed by a merged draft PR like any other merged PR', async () => {
+    const stub = stubOctokit({
+      'acme/app': [{ ...pr(9, '2026-08-02T00:00:00Z'), body: 'Fixes #12', draft: true } as StubPr],
+    });
+    const cycle = await ingestCycle(stub, REPOS, '2026-08-01T00:00:00Z');
+    expect(cycle.mergedPrCount).toBe(1);
+    expect(cycle.contributions).toEqual([
+      expect.objectContaining({ prNumber: 9, prAuthor: 'octocat', issueNumber: 12 }),
+    ]);
+  });
+
   it('only emits contributions for merged PRs with closing keywords', async () => {
     const stub = stubOctokit({
       'acme/app': [

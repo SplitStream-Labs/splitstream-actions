@@ -422,6 +422,8 @@ export async function findMergedPullRequests(
       }
     }
 
+    // Draft state is deliberately not read: a PR that was (or still is
+    // flagged as) a draft but got merged qualifies like any other merged PR.
     for (const pr of results) {
       if (pr.merged_at === null) continue; // closed without merging
       const mergedAtMs = Date.parse(pr.merged_at);

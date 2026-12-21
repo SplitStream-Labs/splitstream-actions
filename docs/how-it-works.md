@@ -13,7 +13,12 @@ One workflow run closes one cycle. Everything below happens inside
    is bounded — lines are truncated to 10,000 chars and each file has a 1s
    scan budget; hitting either bound is reported as a low-severity finding
    rather than silently skipped. `.git/`, `node_modules/`, `dist/`,
-   `target/`, and test fixtures are skipped.
+   `target/`, and test fixtures are skipped. Local composite actions
+   (`.github/actions/**/action.yml`) get one extra check: a script that is
+   downloaded (`curl -o`, `wget`, `Invoke-WebRequest -OutFile`) and later run
+   (`bash x.sh`, `./x.sh`, `chmod +x x.sh`) is a critical
+   `composite-download-exec` finding. Reviewed false positives can be
+   suppressed in `.github/splitstream-scan-ignore.yml` (see below).
 1. **Registry load**. `loadRegistry()` (`src/registry.ts`) reads the file at
    `config_path` (default `.github/splitstream.yml`) and validates it against
    the strict zod schema in `schemas/splitstream.schema.ts`. Invalid YAML, a
@@ -42,7 +47,8 @@ One workflow run closes one cycle. Everything below happens inside
    is skipped with a warning. A PR whose `updated_at` postdates `merged_at` is
    recorded with a `bodyEditedAt` timestamp and warned about: GitHub's REST API
    does not expose a separate body-edit timestamp, so a post-merge update is
-   surfaced for review as a possible changed closing reference.
+   surfaced for review as a possible changed closing reference. Draft state
+   is not read: a merged PR that was a draft qualifies like any other.
 4. **Count**. `countIssuesByContributor()` (`src/counts.ts`) reduces the
    (PR, issue) pairs to distinct issues per PR author. Distinctness is per
    `owner/repo#issueNumber`, because issue numbers are only unique within a
@@ -175,3 +181,26 @@ the raw strings would silently drop in-window PRs, which understates
 `totalIssuesClosed` and so overpays every contributor in the cycle.
 
 [splitstream-sdk-cli]: https://splitstream.gitbook.io/splitstream-sdk-cli/
+
+## Suppressing scanner false positives
+
+Put reviewed suppressions in `.github/splitstream-scan-ignore.yml` (optional;
+`src/scan-ignore.ts`). Each entry must name a `rule` and a literal `path` (a
+file, or a directory ending in `/`), may pin a `line`, and must carry a
+`reason` (10+ characters) and an `expires` date (`YYYY-MM-DD`, inclusive, UTC):
+
+```yaml
+version: 1
+ignores:
+  - rule: crypto-miner
+    path: docs/threat-model.md
+    reason: Documentation names the miner to explain what the scanner blocks.
+    expires: 2027-03-31
+```
+
+An invalid file (missing reason or expiry, a glob path, an unknown key) fails
+the run. Once an entry expires it suppresses nothing and is reported as a
+warning, so every suppression is re-reviewed. Active entries that match no
+finding are also warned about so they can be removed. Suppressed findings are
+logged with their reason.
+

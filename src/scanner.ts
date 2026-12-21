@@ -170,6 +170,7 @@ export function scanText(file: string, content: string, options: ScanOptions = {
   const deadline = now() + maxScanMs;
   const findings: Finding[] = [];
   const lines = content.split(/\r?\n/);
+  const scanned: Array<{ line: number; text: string }> = [];
   for (let i = 0; i < lines.length; i++) {
     const rawLine = lines[i]!;
     if (rawLine.length === 0) continue;
@@ -196,6 +197,7 @@ export function scanText(file: string, content: string, options: ScanOptions = {
         snippet: snippetOf(rawLine),
       });
     }
+    scanned.push({ line: i + 1, text: line });
     for (const rule of SCAN_RULES) {
       rule.pattern.lastIndex = 0;
       if (!rule.pattern.test(line)) continue;
@@ -207,6 +209,112 @@ export function scanText(file: string, content: string, options: ScanOptions = {
         message: rule.message,
         snippet: snippetOf(line),
       });
+    }
+  }
+  if (isCompositeActionFile(file)) {
+    findings.push(...scanCompositeActionDownloads(file, scanned));
+  }
+  return findings.sort((a, b) => a.line - b.line);
+}
+
+// --- composite actions: download a script, then run it -------------------
+
+/** Matches `action.yml` / `action.yaml` anywhere under `.github/actions/`. */
+const COMPOSITE_ACTION_PATH = /(?:^|\/)\.github\/actions\/(?:[^/]+\/)*action\.ya?ml$/;
+
+/** True when `file` (repo-relative, '/'-separated) is a local composite action. */
+export function isCompositeActionFile(file: string): boolean {
+  return COMPOSITE_ACTION_PATH.test(file.split('\\').join('/'));
+}
+
+const DOWNLOAD_COMMAND = /(?:^|[\s;&|(`])(?:curl|wget|Invoke-WebRequest|iwr|Start-BitsTransfer)(?=\s)/i;
+const OUTPUT_FLAG =
+  /\s(?:-[A-Za-z]*o|--output|-O|--output-document|-OutFile|-Destination)(?:=|\s+)["']?([^\s"';&|)]+)/;
+const URL_IN_TEXT = /https?:\/\/[^\s"'|;&)]+/;
+const INTERPRETERS = new Set([
+  'sh', 'bash', 'zsh', 'dash', 'ksh', 'source', '.', 'python', 'python3', 'node', 'perl', 'ruby',
+  'pwsh', 'powershell', 'iex',
+]);
+
+function baseName(path: string): string {
+  const clean = path.replace(/["']/g, '').replace(/[?#].*$/, '');
+  const parts = clean.split(/[\\/]/);
+  return parts[parts.length - 1] ?? '';
+}
+
+/** File name a download command writes to, or null when it streams to stdout. */
+function downloadTarget(segment: string): string | null {
+  const out = OUTPUT_FLAG.exec(segment);
+  if (out) {
+    const target = out[1]!;
+    if (target === '-' || target.startsWith('-')) return null;
+    return baseName(target);
+  }
+  // `wget URL` and `curl -O URL` save under the URL's own file name.
+  const isWget = /(?:^|\s)wget\s/i.test(segment);
+  const remoteName = /\s(?:-O|--remote-name)(?=\s)/.test(segment);
+  if (!isWget && !remoteName) return null;
+  const url = URL_IN_TEXT.exec(segment);
+  if (!url) return null;
+  const name = baseName(url[0]);
+  return name === '' ? null : name;
+}
+
+/** True when a command segment executes (or marks executable) `target`. */
+function executes(segment: string, target: string): boolean {
+  const tokens = segment
+    .trim()
+    .split(/\s+/)
+    .map((t) => t.replace(/^["'(]+|["')]+$/g, ''))
+    .filter((t) => t !== '');
+  while (tokens[0] === 'sudo' || tokens[0] === 'run:' || tokens[0] === '-' || /^[A-Z_][A-Z0-9_]*=/.test(tokens[0] ?? '')) {
+    tokens.shift();
+  }
+  const [head, ...rest] = tokens;
+  if (head === undefined) return false;
+  const matchesTarget = (token: string): boolean => baseName(token) === target;
+  // ./install.sh, $RUNNER_TEMP/install.sh, /tmp/install.sh
+  if (head.includes('/') && matchesTarget(head)) return true;
+  if (INTERPRETERS.has(head.toLowerCase())) {
+    return rest.some((t) => !t.startsWith('-') && matchesTarget(t));
+  }
+  if (head === 'chmod') {
+    return rest.some((t) => (/x/.test(t) || /^[0-7]*[1357][0-7]*$/.test(t)) && !matchesTarget(t)) && rest.some(matchesTarget);
+  }
+  return false;
+}
+
+/**
+ * Flags a local composite action (`.github/actions/<name>/action.yml`) that
+ * downloads a file and later executes it — the two-step form of
+ * `curl … | bash` (`curl -o x.sh URL && bash x.sh`, `wget URL; ./x.sh`,
+ * `chmod +x x.sh`). The finding is reported on the executing line.
+ */
+export function scanCompositeActionDownloads(
+  file: string,
+  lines: Array<{ line: number; text: string }>,
+): Finding[] {
+  const findings: Finding[] = [];
+  const downloaded = new Set<string>();
+  for (const { line, text } of lines) {
+    const segments = text.split(/&&|\|\||;|\|/);
+    for (const segment of segments) {
+      if (DOWNLOAD_COMMAND.test(segment)) {
+        const target = downloadTarget(segment);
+        if (target) downloaded.add(target);
+        continue;
+      }
+      const hit = [...downloaded].find((target) => executes(segment, target));
+      if (hit === undefined) continue;
+      findings.push({
+        file,
+        line,
+        rule: 'composite-download-exec',
+        severity: 'critical',
+        message: `Composite action executes downloaded script '${hit}'`,
+        snippet: snippetOf(text),
+      });
+      break;
     }
   }
   return findings;
