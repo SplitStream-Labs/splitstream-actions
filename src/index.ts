@@ -1,6 +1,5 @@
 import * as core from '@actions/core';
 import { getOctokit } from '@actions/github';
-import { join } from 'node:path';
 import process from 'node:process';
 import { Keypair } from '@stellar/stellar-sdk';
 import { describeError, loadRegistry, networkPassphrase } from './registry.js';
@@ -12,7 +11,7 @@ import {
   buildManifestSummaryMarkdown,
   computePayouts,
   readLastManifestWindow,
-  writeManifestAtomically,
+  writeManifestFile,
 } from './manifest.js';
 import { buildMerkleRoot } from './merkle.js';
 import { createRelayContextForRun, queryCycleInfo, relayCycleRoot } from './relay.js';
@@ -30,7 +29,8 @@ import { formatFinding, isBlocking, renderFindingsSummaryMarkdown, scanDirectory
  *      closing keyword qualifies.
  *   4. Compute payouts (floor formula over issue counts), dust remainder,
  *      Merkle root.
- *   5. Write the manifest to manifests/cycle-<id>.json as the audit trail.
+ *   5. Write the manifest to manifests/cycle-<id>.json as the audit trail —
+ *      refusing to rewrite an existing manifest with different content.
  *   6. Unless dry-run: relay post_cycle_root via Soroban RPC and confirm it
  *      landed; print the tx to the job summary.
  */
@@ -267,9 +267,12 @@ async function main(): Promise<void> {
     merkle,
   });
 
-  const manifestPath = join(manifestDir, dryRun ? `cycle-${cycleId}.dry-run.json` : `cycle-${cycleId}.json`);
-  writeManifestAtomically(manifestPath, manifest);
-  core.info(`wrote distribution manifest to ${manifestPath}`);
+  const { path: manifestPath, wrote } = writeManifestFile({ manifestDir, manifest, dryRun });
+  core.info(
+    wrote
+      ? `wrote distribution manifest to ${manifestPath}`
+      : `manifest ${manifestPath} already matches the computed distribution; audit trail left untouched`,
+  );
   core.info(
     `pool=${manifest.poolAmount} stroops, totalIssuesClosed=${manifest.totalIssuesClosed}, ` +
       `dustRemainder=${manifest.dustRemainder} stroops (left in vault), merkleRoot=${merkleRootHex}`,
@@ -328,7 +331,25 @@ async function main(): Promise<void> {
       .addRaw('Add them to the registry before the next cycle to be paid.');
   }
 
+  const uniqueWarnings = deduplicateWarnings(warnings);
+  if (uniqueWarnings.length > 0) {
+    summary.addHeading('Ingestion warnings').addList(uniqueWarnings);
+  }
+
   await summary.write();
+}
+
+/** Deduplicates ingestion warning strings while preserving first-seen order. */
+export function deduplicateWarnings(warnings: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const unique: string[] = [];
+  for (const warning of warnings) {
+    if (!seen.has(warning)) {
+      seen.add(warning);
+      unique.push(warning);
+    }
+  }
+  return unique;
 }
 
 async function run(): Promise<void> {
