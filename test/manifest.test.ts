@@ -1,16 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Keypair } from '@stellar/stellar-sdk';
 import {
+  assertNonOverlappingCycleWindow,
   buildManifest,
+  buildManifestSummaryMarkdown,
   computePayouts,
   MANIFEST_FORMAT_VERSION,
   ManifestError,
   readLastManifestWindow,
   validateManifest,
+  writeManifestAtomically,
 } from '../src/manifest.js';
 import { buildMerkleRoot, verifyMerkleProof } from '../src/merkle.js';
 import { loadRegistry } from '../src/registry.js';
@@ -149,6 +152,50 @@ describe('readLastManifestWindow (cycle-window detection)', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  it('never lets a higher-id dry-run artifact advance the window', () => {
+    const dir = fixtureDir({
+      'cycle-2.json': manifest(2, '2026-09-08T00:00:00.000Z'),
+      'cycle-9.dry-run.json': manifest(9, '2026-12-01T00:00:00.000Z'),
+    });
+    try {
+      expect(readLastManifestWindow(dir)).toEqual({
+        cycleId: 2,
+        generatedAt: '2026-09-08T00:00:00.000Z',
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('returns null when only dry-run artifacts exist, however high their ids', () => {
+    const dir = fixtureDir({
+      'cycle-1.dry-run.json': manifest(1, '2026-09-01T00:00:00.000Z'),
+      'cycle-99.dry-run.json': manifest(99, '2026-12-01T00:00:00.000Z'),
+    });
+    try {
+      expect(readLastManifestWindow(dir)).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('does not even parse dry-run artifacts or atomic-write temp files', () => {
+    const dir = fixtureDir({
+      'cycle-2.json': manifest(2, '2026-09-08T00:00:00.000Z'),
+      'cycle-3.dry-run.json': '{not json',
+      '.cycle-3.json.tmp-1234-deadbeef': '{not json either',
+      'cycle-4.json.tmp': manifest(4, '2026-12-01T00:00:00.000Z'),
+    });
+    try {
+      expect(readLastManifestWindow(dir)).toEqual({
+        cycleId: 2,
+        generatedAt: '2026-09-08T00:00:00.000Z',
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('throws when a manifest filename id disagrees with its content', () => {
     const dir = fixtureDir({ 'cycle-2.json': manifest(3, '2026-09-08T00:00:00.000Z') });
     expect(() => readLastManifestWindow(dir)).toThrow(ManifestError);
@@ -237,6 +284,150 @@ describe('buildManifest', () => {
       expect(
         verifyMerkleProof(entry.stellar, BigInt(entry.amount) + 1n, siblings, merkle.root),
       ).toBe(false);
+    }
+  });
+});
+
+describe('assertNonOverlappingCycleWindow', () => {
+  const last = { cycleId: 2, generatedAt: '2026-09-08T00:00:00.000Z' };
+
+  it('rejects a since before the last generatedAt', () => {
+    expect(() => assertNonOverlappingCycleWindow('2026-09-07T23:59:59.999Z', last)).toThrow(
+      ManifestError,
+    );
+    expect(() => assertNonOverlappingCycleWindow('2026-09-01T00:00:00.000Z', last)).toThrow(
+      /overlapping cycle window/,
+    );
+  });
+
+  it('allows a since exactly at the last generatedAt (the normal boundary)', () => {
+    expect(() =>
+      assertNonOverlappingCycleWindow('2026-09-08T00:00:00.000Z', last),
+    ).not.toThrow();
+  });
+
+  it('allows a since after the last generatedAt', () => {
+    expect(() =>
+      assertNonOverlappingCycleWindow('2026-09-09T00:00:00.000Z', last),
+    ).not.toThrow();
+  });
+
+  it('allows any valid since when there is no committed manifest (cycle 0)', () => {
+    expect(() => assertNonOverlappingCycleWindow('2020-01-01T00:00:00.000Z', null)).not.toThrow();
+  });
+
+  it('rejects an unparseable since', () => {
+    expect(() => assertNonOverlappingCycleWindow('not-a-date', last)).toThrow(ManifestError);
+    expect(() => assertNonOverlappingCycleWindow('not-a-date', null)).toThrow(ManifestError);
+  });
+});
+
+describe('buildManifestSummaryMarkdown', () => {
+  it('renders the exact summary used in logs and the job summary', () => {
+    const manifest = buildManifest({
+      cycleId: 4,
+      poolAmount: '5000000000',
+      totalIssuesClosed: 4,
+      entries: [
+        { github: 'octocat', stellar: 'GAAAA', issuesClosed: 3, amount: '3750000000' },
+        { github: 'some-dev', stellar: 'GBBBB', issuesClosed: 1, amount: '1250000000' },
+      ],
+      dustRemainder: '3',
+      merkleRoot: 'ab'.repeat(32),
+      generatedAt: '2026-09-08T00:00:00.000Z',
+    });
+    expect(
+      buildManifestSummaryMarkdown(manifest, { manifestPath: 'manifests/cycle-4.json', dryRun: false }),
+    ).toBe(
+      [
+        '## Distribution manifest — cycle 4',
+        '',
+        '- Generated: `2026-09-08T00:00:00.000Z`',
+        '- Pool: `5000000000` stroops',
+        '- Total issues closed: 4',
+        '- Dust remainder: `3` stroops (left in vault)',
+        `- Merkle root: \`${'ab'.repeat(32)}\``,
+        '- Manifest: `manifests/cycle-4.json`',
+        '- Dry run: no',
+        '',
+        '| Contributor | Issues closed | Amount (stroops) | Stellar |',
+        '| --- | ---: | ---: | --- |',
+        '| octocat | 3 | 3750000000 | GAAAA |',
+        '| some-dev | 1 | 1250000000 | GBBBB |',
+        '',
+      ].join('\n'),
+    );
+  });
+
+  it('omits optional lines and renders an empty entry list', () => {
+    const manifest = buildManifest({
+      cycleId: 0,
+      poolAmount: '100',
+      totalIssuesClosed: 0,
+      entries: [],
+      dustRemainder: '100',
+      merkleRoot: '00'.repeat(32),
+      generatedAt: '2026-09-08T00:00:00.000Z',
+    });
+    const summary = buildManifestSummaryMarkdown(manifest);
+    expect(summary).not.toContain('- Manifest:');
+    expect(summary).not.toContain('- Dry run:');
+    expect(summary).toContain('| _none_ | 0 | 0 | — |');
+  });
+});
+
+describe('writeManifestAtomically', () => {
+  function sampleManifest(cycleId: number) {
+    return buildManifest({
+      cycleId,
+      poolAmount: '100',
+      totalIssuesClosed: 1,
+      entries: [{ github: 'octocat', stellar: 'GAAAA', issuesClosed: 1, amount: '100' }],
+      dustRemainder: '0',
+      merkleRoot: '00'.repeat(32),
+      generatedAt: '2026-09-08T00:00:00.000Z',
+    });
+  }
+
+  it('creates the directory, writes the exact JSON, and leaves no temp file', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'splitstream-atomic-'));
+    try {
+      const path = join(dir, 'nested', 'cycle-4.json');
+      const manifest = sampleManifest(4);
+      writeManifestAtomically(path, manifest);
+      expect(readFileSync(path, 'utf8')).toBe(`${JSON.stringify(manifest, null, 2)}\n`);
+      expect(readdirSync(join(dir, 'nested'))).toEqual(['cycle-4.json']);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('atomically replaces an existing manifest', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'splitstream-atomic-'));
+    try {
+      const path = join(dir, 'cycle-4.json');
+      writeFileSync(path, '{"stale":true}\n');
+      writeManifestAtomically(path, sampleManifest(4));
+      expect(JSON.parse(readFileSync(path, 'utf8')).cycleId).toBe(4);
+      expect(readdirSync(dir)).toEqual(['cycle-4.json']);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('leaves no temp file and does not clobber the target when the rename fails', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'splitstream-atomic-'));
+    try {
+      // A directory at the target path makes rename(file -> dir) fail after
+      // the temp file has been fully written — the crash/failure path.
+      const path = join(dir, 'cycle-4.json');
+      mkdirSync(path);
+      expect(() => writeManifestAtomically(path, sampleManifest(4))).toThrow(ManifestError);
+      expect(existsSync(path)).toBe(true);
+      expect(readdirSync(dir)).toEqual(['cycle-4.json']);
+      expect(readdirSync(path)).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

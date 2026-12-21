@@ -30,7 +30,10 @@ One workflow run closes one cycle. Everything below happens inside
    [`contracts/vault/`](../contracts/vault/) does expose `get_latest_cycle`, so
    the head of the cycle trail can also be read from chain state. When no
    manifest exists yet (cycle 0), the `since` and `cycle_id` inputs supply the
-   boundary instead, and both are required.
+   boundary instead, and both are required. An explicit `since` earlier than
+   the last committed `generatedAt` (including in dry runs) is rejected as an
+   overlapping window that could double-count merged PRs; dry-run artifacts
+   never advance the window.
 3. **Ingest**. `ingestCycle()` (`src/ingest.ts`) lists closed PRs in every repo
    in `repos` (`octokit.paginate(octokit.rest.pulls.list, { state: 'closed',
    per_page: 100 })`), keeps those whose `merged_at` is at or after the window
@@ -43,8 +46,17 @@ One workflow run closes one cycle. Everything below happens inside
 4. **Count**. `countIssuesByContributor()` (`src/counts.ts`) reduces the
    (PR, issue) pairs to distinct issues per PR author. Distinctness is per
    `owner/repo#issueNumber`, because issue numbers are only unique within a
-   repo. Counts are summed across every repo. PR authors missing from the
-   registry are warned about and paid nothing.
+   repo. GitHub handles are matched case-insensitively (registry canonical
+   casing for registered contributors, first-seen casing for unregistered), and
+   an issue is counted once per cycle even if it is closed, reopened, and
+   closed again by merged PRs in the window — PRs are ordered by merge time, so
+   the first merged PR wins and later closes of the same
+   `owner/repo#issueNumber` add nothing for anyone. Issues still open at cycle
+   end never enter the counts. Counts are summed across every repo. PR authors
+   missing from the registry are warned about, paid nothing, and listed in the
+   `unregistered_contributors` output (a sorted, deduplicated, case-insensitive
+   JSON array of `{ github, issues, repos[] }` with sorted repos) and the job
+   summary, alongside the existing warning logs.
 5. **Compute shares**. `computePayouts()` (`src/manifest.ts`) applies the payout
    rule below. A pool that is not a positive integer, or a cycle in which no
    issue was closed, throws instead of producing a distribution.
@@ -52,10 +64,11 @@ One workflow run closes one cycle. Everything below happens inside
    `(stellar, amount)` pairs — format in
    [Manifest reference](./manifest-reference.md#merkle-leaf-format).
 7. **Write the manifest**. `manifests/cycle-<id>.json` (`cycle-<id>.dry-run.json`
-   in a dry run) is written **before** any relay, so the on-chain root is always
-   reproducible from a file in git history. New manifests include
-   `"version": 1`; run `npm run verify:manifest` to validate the format version
-   and re-derive the stored Merkle root.
+   in a dry run) is written atomically — temp file in the same directory, then
+   rename, so a crash cannot leave a truncated manifest — **before** any relay,
+   so the on-chain root is always reproducible from a file in git history. New
+   manifests include `"version": 1`; run `npm run verify:manifest` to validate
+   the format version and re-derive the stored Merkle root.
 8. **Relay**. Unless `dry_run`, `relayCycleRoot()` (`src/relay.ts`) builds and
    signs `post_cycle_root(cycle_id, root, total_amount)`, submits it via Soroban
    RPC, polls until the transaction lands, and fails the run if it does not.
@@ -162,8 +175,9 @@ The `since` value is operator-supplied and only validated through `Date.parse`,
 which also accepts shapes GitHub never emits (a `+02:00` offset, a date-only
 value) that do not sort lexicographically next to GitHub's canonical
 `YYYY-MM-DDTHH:MM:SSZ` `merged_at`. The window is therefore half-open —
-`[since, now)` — and every comparison is on parsed epochs. Comparing the raw
-strings would silently drop in-window PRs, which understates
+`[since, now)`: a PR merged exactly at `since` is included, and one merged 1ms
+before `since` is excluded. Every comparison is on parsed epochs. Comparing
+the raw strings would silently drop in-window PRs, which understates
 `totalIssuesClosed` and so overpays every contributor in the cycle.
 
 [splitstream-sdk-cli]: https://splitstream.gitbook.io/splitstream-sdk-cli/

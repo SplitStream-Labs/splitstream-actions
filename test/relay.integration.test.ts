@@ -4,6 +4,7 @@ import {
   Account,
   BASE_FEE,
   Contract,
+  FeeBumpTransaction,
   Keypair,
   nativeToScVal,
   rpc,
@@ -151,6 +152,115 @@ describe('relayCycleRoot oracle self-verification (unit)', () => {
     // arg 2: total_amount strictly encoded as i128
     expect(args[2]!.type).toBe('scvI128');
     expect(scValToBigInt(args[2]!)).toBe(totalAmount);
+  });
+});
+
+describe('relayCycleRoot fee-bump signing (unit)', () => {
+  const root = Buffer.alloc(32, 7);
+  const totalAmount = 5000000000n;
+  const vault = new Contract('CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM');
+
+  /** Minimal CycleInfo map matching (root, totalAmount) for the post-submit readback. */
+  function matchingCycleInfo(): xdr.ScVal {
+    return xdr.ScVal.scvMap([
+      new xdr.ScMapEntry({ key: xdr.ScVal.scvSymbol('root'), val: xdr.ScVal.scvBytes(root) }),
+      new xdr.ScMapEntry({
+        key: xdr.ScVal.scvSymbol('total_amount'),
+        val: nativeToScVal(totalAmount, { type: 'i128' }),
+      }),
+      new xdr.ScMapEntry({ key: xdr.ScVal.scvSymbol('posted_at'), val: xdr.ScVal.scvU64(1757520000n) }),
+      new xdr.ScMapEntry({ key: xdr.ScVal.scvSymbol('claims_started'), val: xdr.ScVal.scvBool(false) }),
+      new xdr.ScMapEntry({ key: xdr.ScVal.scvSymbol('replaced'), val: xdr.ScVal.scvBool(false) }),
+    ]);
+  }
+
+  /**
+   * Stub RPC carrying relayCycleRoot end-to-end: account load, simulation
+   * (the prepareTransaction passthrough), submit, confirm, and the readback
+   * verifyPostedCycle performs. Captures whatever was submitted.
+   */
+  function stubServer(captured: { submitted?: Transaction | FeeBumpTransaction }): rpc.Server {
+    return {
+      getAccount: async (pubkey: string) => new Account(pubkey, '1'),
+      prepareTransaction: async (tx: Transaction) => tx,
+      sendTransaction: async (tx: Transaction | FeeBumpTransaction) => {
+        captured.submitted = tx;
+        return { hash: 'ab'.repeat(32), status: 'PENDING' };
+      },
+      pollTransaction: async () => ({
+        status: rpc.Api.GetTransactionStatus.SUCCESS,
+        ledger: 1234,
+      }),
+      simulateTransaction: async () => ({ result: { retval: matchingCycleInfo() } }),
+    } as unknown as rpc.Server;
+  }
+
+  it('wraps the prepared transaction in a fee bump signed by a distinct keypair', async () => {
+    const oracle = Keypair.random();
+    const feeBumpKeypair = Keypair.random();
+    const captured: { submitted?: Transaction | FeeBumpTransaction } = {};
+
+    const result = await relayCycleRoot({
+      server: stubServer(captured),
+      vault,
+      keypair: oracle,
+      expectedOracleAccount: oracle.publicKey(),
+      networkPassphrase: networkPassphrase('testnet'),
+      cycleId: 4,
+      root,
+      totalAmount,
+      feeBumpKeypair,
+    });
+
+    expect(result).toEqual({ hash: 'ab'.repeat(32), status: 'SUCCESS', ledger: 1234 });
+    const submitted = captured.submitted;
+    expect(submitted).toBeInstanceOf(FeeBumpTransaction);
+    const feeBumpTx = submitted as FeeBumpTransaction;
+
+    // Two distinct identities: the oracle authors the inner transaction,
+    // the fee-bump keypair only pays the fee on the outer envelope.
+    expect(feeBumpKeypair.publicKey()).not.toBe(oracle.publicKey());
+    expect(feeBumpTx.innerTransaction.source).toBe(oracle.publicKey());
+    expect(feeBumpTx.feeSource).toBe(feeBumpKeypair.publicKey());
+
+    // The inner envelope carries exactly the oracle's signature.
+    expect(feeBumpTx.innerTransaction.signatures).toHaveLength(1);
+    const innerSig = feeBumpTx.innerTransaction.signatures[0]!;
+    expect(
+      oracle.verify(feeBumpTx.innerTransaction.hash(), innerSig.signature.value),
+    ).toBe(true);
+    expect(
+      feeBumpKeypair.verify(feeBumpTx.innerTransaction.hash(), innerSig.signature.value),
+    ).toBe(false);
+    expect(Buffer.compare(Buffer.from(innerSig.hint.value), Buffer.from(oracle.signatureHint()))).toBe(0);
+
+    // The outer envelope carries exactly the fee-bump keypair's signature.
+    expect(feeBumpTx.signatures).toHaveLength(1);
+    const outerSig = feeBumpTx.signatures[0]!;
+    expect(feeBumpKeypair.verify(feeBumpTx.hash(), outerSig.signature.value)).toBe(true);
+    expect(oracle.verify(feeBumpTx.hash(), outerSig.signature.value)).toBe(false);
+    expect(Buffer.compare(Buffer.from(outerSig.hint.value), Buffer.from(feeBumpKeypair.signatureHint()))).toBe(0);
+  });
+
+  it('submits the plain signed transaction when no fee-bump keypair is configured', async () => {
+    const oracle = Keypair.random();
+    const captured: { submitted?: Transaction | FeeBumpTransaction } = {};
+
+    await relayCycleRoot({
+      server: stubServer(captured),
+      vault,
+      keypair: oracle,
+      expectedOracleAccount: oracle.publicKey(),
+      networkPassphrase: networkPassphrase('testnet'),
+      cycleId: 4,
+      root,
+      totalAmount,
+    });
+
+    const submitted = captured.submitted;
+    expect(submitted).toBeInstanceOf(Transaction);
+    expect(submitted).not.toBeInstanceOf(FeeBumpTransaction);
+    expect((submitted as Transaction).signatures).toHaveLength(1);
   });
 });
 

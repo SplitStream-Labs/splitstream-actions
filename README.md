@@ -96,11 +96,21 @@ tracked repos, inside the cycle window.** That is the whole rule.
   denominator. Nothing weights an issue by difficulty.
 - Each distinct issue closed by a contributor's PRs increments their count
   exactly once, and counts are summed across every repo in the registry before
-  shares are computed.
+  shares are computed. GitHub handles are matched case-insensitively: mixed-case
+  spellings of a handle aggregate into one contributor, emitted under the
+  registry's canonical casing (registered) or the first-seen login casing
+  (unregistered).
+- An issue closed, reopened, and closed again within the same cycle counts
+  once — credited to the first merged PR that closed it. Issues that are still
+  open at cycle end (never closed by a merged PR with a closing keyword in the
+  window) never enter the counts.
 - Credit is attributed to the **PR author** (the PR closes the issue, the PR
   author did the work), not the issue author. PR authors missing from the
   registry are never paid; they are reported loudly so they can be added before
-  the next cycle.
+  the next cycle. The full list is also emitted as structured output
+  (`unregistered_contributors` — a sorted JSON array of `{ github, issues,
+  repos[] }`) and added to the job summary, alongside the existing warning
+  logs.
 
 The formula, applied in BigInt, never JS number:
 
@@ -134,7 +144,10 @@ GITHUB_TOKEN / ORACLE_SECRET ┘                                                
    queried for the boundary; `get_cycle_info(cycle_id)` is called only as a
    sanity check that the committed manifest's cycle actually landed on-chain.
    For cycle 0 (no committed manifest) and dry runs, the `since` input supplies
-   the boundary. One shared window for the whole org.
+   the boundary. One shared window for the whole org. A `since` earlier than
+   the last committed manifest's `generatedAt` is rejected — that window would
+   overlap the previous cycle and could double-count merged PRs. Dry-run
+   artifacts (`cycle-<id>.dry-run.json`) never advance the window.
 3. **Ingest** — for every repo in the registry, crawls merged PRs inside the
    window and matches GitHub closing keywords in PR bodies. Issue numbers are
    always resolved as owner/repo/issueNumber — numbers are only unique per repo.
@@ -145,7 +158,8 @@ GITHUB_TOKEN / ORACLE_SECRET ┘                                                
    [count-based payout rule](#the-count-based-payout-rule) is applied per
    contributor. The leaf format is unchanged by that formula: the contract only
    ever verifies `(address, amount)` pairs, so the formula never enters the leaf.
-5. **Manifest + Merkle** — the distribution manifest is written to
+5. **Manifest + Merkle** — the distribution manifest is written atomically
+   (temp file in the same directory, then rename) to
    `manifests/cycle-<id>.json` **before** any relay, so the on-chain root is
    always independently reproducible from a file in git history. The Merkle
    leaves are `sha256(Address XDR || i128 XDR)` — byte-identical to
@@ -305,7 +319,7 @@ See [`action.yml`](action.yml) for the full reference. Key inputs:
 | `malware_scan` | no | Scan the checkout for malware indicators before building the manifest and fail on high/critical findings (default `true`). |
 | `exclude_authors` | no | Optional comma-separated list of GitHub handles whose merged PRs are excluded from issue counts and the payout denominator (e.g. maintainer cleanup PRs). |
 
-Outputs: `cycle_id`, `manifest_path`, `merkle_root`, `dust_remainder`, `dry_run`.
+Outputs: `cycle_id`, `manifest_path`, `merkle_root`, `dust_remainder`, `dry_run`, `unregistered_contributors`.
 
 ### Secrets / environment
 
