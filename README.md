@@ -158,13 +158,17 @@ GITHUB_TOKEN / ORACLE_SECRET ┘                                                
    [count-based payout rule](#the-count-based-payout-rule) is applied per
    contributor. The leaf format is unchanged by that formula: the contract only
    ever verifies `(address, amount)` pairs, so the formula never enters the leaf.
+   Two payout entries resolving to the same Stellar address fail the run before
+   any tree is built — two leaves for one wallet would make that payee's claim
+   ambiguous.
 5. **Manifest + Merkle** — the distribution manifest is written atomically
    (temp file in the same directory, then rename) to
    `manifests/cycle-<id>.json` **before** any relay, so the on-chain root is
-   always independently reproducible from a file in git history. The Merkle
-   leaves are `sha256(Address XDR || i128 XDR)` — byte-identical to
-   splitstream-core's `merkle::leaf_hash` (see
-   [Merkle leaf format](#merkle-leaf-format)).
+   always independently reproducible from a file in git history. An existing
+   `cycle-<id>.json` is never rewritten with different content: a byte-identical
+   rerun is a no-op, anything else fails the run. The Merkle leaves are
+   `sha256(Address XDR || i128 XDR)` — byte-identical to splitstream-core's
+   `merkle::leaf_hash` (see [Merkle leaf format](#merkle-leaf-format)).
 6. **Relay** — unless `dry_run`, builds and signs
    `post_cycle_root(cycle_id, root, total_amount)` with the oracle keypair,
    submits via Soroban RPC, **polls until the transaction lands**, and fails the
@@ -295,8 +299,10 @@ per-cycle configuration comes from repo variables:
 
 The workflow commits the generated manifest (`manifests/cycle-<id>.json`) as the
 audit trail and pushes it — the on-chain root must always be reproducible from
-git history. Manual runs can pass `dry_run: true` to self-test without touching
-the chain. Each run also uploads its generated manifest as an artifact for 90
+git history. Cycle 0 has no previous manifest, so it must be seeded manually and
+can be backfilled from the run artifact; see
+[Backfilling the cycle 0 manifest](docs/cycle-0-manifest-backfill.md). Manual
+runs can pass `dry_run: true` to self-test without touching the chain. Each run also uploads its generated manifest as an artifact for 90
 days. A dry run dispatched from an open PR's exact head commit posts or updates a
 comment with the computed cycle id, Merkle root, and dust remainder. The
 `malware_scan` dispatch input can be disabled only for a reviewed false positive.
@@ -355,6 +361,9 @@ The action is the **producer** of this format; [splitstream-sdk-cli] consumes it
 }
 ```
 
+The machine-readable JSON Schema for this format is
+[`schemas/distribution-manifest.schema.json`](schemas/distribution-manifest.schema.json).
+
 All amounts are decimal strings (stroops). `totalIssuesClosed` is the sum of
 `entries[].issuesClosed` — the payout denominator. `dustRemainder` is always
 present — even when it is `"0"`. `version` is the manifest format version
@@ -392,10 +401,25 @@ reproducible from the manifest alone. [`contracts/vault/src/merkle.rs`](contract
 implements exactly this and is pinned to the same fixture; a relocation or
 re-implementation of the contract must keep both.
 
+Proofs are generated from the same tree: `buildMerkleProof(entries, stellar,
+amount?)` returns the proven leaf, its index, the sibling path bottom-up, and a
+direction per sibling (`'left'` means the pair folds as
+`sha256(sibling || hash)`). `merkleProofForIndex(tree, index)` does the same for
+an already-built tree, and `verifyMerkleProofPath(proof)` folds the path back to
+the root using the recorded directions. The sibling list is exactly the
+`proof: Vec<BytesN<32>>` that
+`credit_claim(contributor, cycle_id, amount, proof)` takes; directions are extra
+metadata for consumers that verify without sorting. A promoted odd node has no
+sibling at its level, so that level contributes no entry. For the
+contract-facing sorted-pair check, `getMerkleProof(tree, stellar, amount)`
+returns just the sibling list and `verifyMerkleProof(stellar, amount, proof,
+root)` folds it without needing directions.
+
 The cross-language golden test (`test/merkle.test.ts` +
 `test/fixtures/merkle.golden.json`) pins the leaf hash and tree roots; see
-[CONTRIBUTING.md](CONTRIBUTING.md#merkle-golden-fixture) for the verified
-2026-09-10 cross-check against splitstream-core's Rust test suite.
+[CONTRIBUTING.md](CONTRIBUTING.md#regenerating-the-fixture) for how to regenerate
+the fixture on both the TypeScript and Rust sides in one commit, and for the
+verified 2026-09-10 cross-check against splitstream-core's Rust test suite.
 
 ## Contract interface (relay target)
 

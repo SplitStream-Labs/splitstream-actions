@@ -1,6 +1,6 @@
 # For maintainers
 
-See the [cycle-close workflow input reference](./cycle-close-workflow.md) for every workflow input, repository variable, secret, and default. For relay simulation, timeout, and readback problems, use the [relay failure playbook](./relay-failure-playbook.md).
+See the [cycle-close workflow input reference](./cycle-close-workflow.md) for every workflow input, repository variable, secret, and default. For relay simulation, timeout, and readback problems, use the [relay failure playbook](./relay-failure-playbook.md). To seed the audit trail for the first time or restore a missing cycle 0 manifest, follow [Backfilling the cycle 0 manifest](./cycle-0-manifest-backfill.md).
 
 ## Before the first cycle
 
@@ -57,7 +57,8 @@ by design the run fails with a clear action-level error
 (`cycle_id input is required when no previous cycle manifest exists`) if it is
 missing when there is nothing in `manifests/` yet. Note that a cycle-0 run
 cannot use the schedule path at all: `since` is required in that case and the
-schedule path never supplies it. Run cycle 0 manually.
+schedule path never supplies it. Run cycle 0 manually; the step-by-step procedure
+is in [Backfilling the cycle 0 manifest](./cycle-0-manifest-backfill.md).
 
 ## The registry — `.github/splitstream.yml`
 

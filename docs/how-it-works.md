@@ -67,8 +67,10 @@ One workflow run closes one cycle. Everything below happens inside
    in a dry run) is written atomically — temp file in the same directory, then
    rename, so a crash cannot leave a truncated manifest — **before** any relay,
    so the on-chain root is always reproducible from a file in git history. New
-   manifests include `"version": 1`; run `npm run verify:manifest` to validate
-   the format version and re-derive the stored Merkle root.
+   manifests include `"version": 1`, and the published JSON Schema is
+   [`schemas/distribution-manifest.schema.json`](../schemas/distribution-manifest.schema.json);
+   run `npm run verify:manifest` to validate the format version and re-derive
+   the stored Merkle root.
 8. **Relay**. Unless `dry_run`, `relayCycleRoot()` (`src/relay.ts`) builds and
    signs `post_cycle_root(cycle_id, root, total_amount)`, submits it via Soroban
    RPC, polls until the transaction lands, and fails the run if it does not.
