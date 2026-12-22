@@ -9,6 +9,11 @@ The manifest is written to `manifests/cycle-<id>.json` and committed to git
 before the relay runs. Treat the committed file, not the chain, as the record of
 what was distributed.
 
+The machine-readable JSON Schema for this format is
+[`schemas/distribution-manifest.schema.json`](../schemas/distribution-manifest.schema.json)
+(JSON Schema draft 2020-12). `buildManifest()` output is validated against it in
+`test/manifest.test.ts`, so the schema and the producer cannot drift silently.
+
 ## Fields
 
 | Field | Type | Meaning |
@@ -23,6 +28,7 @@ what was distributed.
 | `entries[].stellar` | string | The contributor's `G...` public key. |
 | `entries[].issuesClosed` | integer (JSON number) | Distinct issues this contributor closed this cycle. |
 | `entries[].amount` | **decimal string** | Payout in stroops, from the floor formula. |
+| `entries[].proof` | array of strings, optional | Bottom-up hex-encoded 32-byte Merkle proof siblings for direct claims. Present when the manifest is built with a Merkle tree. |
 | `dustRemainder` | **decimal string** | `poolAmount - sum(entries[].amount)`. Always present, including `"0"`. |
 | `merkleRoot` | string | 64 hex characters — the 32-byte root over the payout leaves. |
 
@@ -33,6 +39,13 @@ through a consumer that parses JSON with floats.
 `entries` is sorted by `issuesClosed` descending, then by handle. That is review
 order only — it does not affect the root, because the tree pins leaf order
 itself.
+
+Two entries may never share a Stellar address. If two contributors resolve to
+one wallet, the run fails before the tree is built: two leaves for one payee
+would make that payee's claim ambiguous. Addresses are compared
+case-insensitively (strkeys are uppercase base32), and only entries actually
+being paid are checked — a duplicate in the registry that earns nothing this
+cycle is harmless. `buildMerkleRoot()` enforces the same rule on its leaves.
 
 ```json
 {
@@ -141,10 +154,33 @@ A sorted-pair Merkle tree:
 sorting; a tree that concats children in insertion order produces a different
 root and rejects every claim.
 
+### Proofs
+
+`buildMerkleProof(entries, stellar, amount?)` in `src/merkle.ts` returns the
+proof for one entry: the leaf hash, its index in the ascending-pubkey order, the
+sibling path bottom-up (`siblings`), one `'left'`/`'right'` direction per sibling,
+and the root. `'left'` means the pair folds as `sha256(sibling || hash)`.
+`merkleProofForIndex(tree, index)` returns the same proof from an already-built
+tree, and `verifyMerkleProofPath(proof)` folds the path back with the recorded
+directions and compares it with the root.
+
+`proof.siblings` is exactly the `Vec<BytesN<32>>` that
+`credit_claim(contributor, cycle_id, amount, proof)` takes — the contract sorts
+each pair itself, so it does not need the directions. They are there for
+consumers that fold without sorting. A promoted odd node has no sibling at its
+level, so that level contributes neither a sibling nor a direction; a
+single-leaf tree yields an empty proof. The contract-facing helpers are
+`getMerkleProof(tree, stellar, amount)` (sibling list only) and
+`verifyMerkleProof(stellar, amount, proof, root)` (sorted-pair fold).
+
 The golden fixture `test/fixtures/merkle.golden.json` pins the leaf pre-image
 bytes, the leaf hash, and a 3-leaf root (odd-node promotion) plus a 4-leaf root.
+`test/fixtures/merkle.i128-boundaries.json` pins leaf pre-images and hashes for
+`i128` zero, negatives, minimum, maximum, and both hi-word boundaries; the tests
+re-derive those bytes by hand and against the Stellar SDK's `nativeToScVal`.
 See the [developer guide](./developer-guide.md#verifying-the-merkle-implementation)
-for how to re-verify it against splitstream-core's Rust implementation.
+for how to re-verify the golden fixture against splitstream-core's Rust
+implementation.
 
 ## Where manifests live, and why the newest one is the source of truth
 
@@ -163,6 +199,11 @@ Two consequences:
 - **Dry-run artifacts never count.** Dry runs write
   `cycle-<id>.dry-run.json`, which the regex above does not match, so a dry run
   can never advance the window.
+- **Overlapping windows are rejected.** An explicit `since` earlier than the
+  newest committed manifest's `generatedAt` fails the run, since it could
+  double-count the previous cycle's merged PRs. Manifests themselves are
+  written atomically (temp file + rename), so a crash mid-write cannot leave
+  a truncated `cycle-<id>.json` in the trail.
 - **A corrupt audit trail fails the run rather than guessing.** The scan throws
   on an unreadable directory, malformed JSON, a missing or unparseable
   `generatedAt`, or a filename whose `<id>` disagrees with the file's `cycleId`.
@@ -170,5 +211,26 @@ Two consequences:
 
 Deleting or rewriting a committed manifest silently rewinds or jumps the next
 cycle's window. Don't. Follow the [manifest audit trail and rollback policy](./manifest-audit-and-rollback.md).
+
+### Overwrite protection
+
+`writeManifestFile()` (`src/manifest.ts`) is the only writer, and it refuses to
+replace an existing `cycle-<id>.json` with different content:
+
+- **New file** — written as `JSON.stringify(manifest, null, 2)` plus a trailing
+  newline, and reported as `wrote: true`.
+- **Identical content** — a deep-equal rerun is a no-op (`wrote: false`). The
+  file is not touched at all, so a retried workflow cannot perturb the audit
+  trail. Identical means the whole document, `generatedAt` included.
+- **Different content** — throws `ManifestError` and leaves the file
+  byte-for-byte intact. This covers changed payouts, a changed root, and a new
+  `generatedAt`, which would move the next cycle's window boundary. Use a new
+  cycle id instead of rewriting an old manifest.
+- **Corrupt or mismatched existing file** — malformed JSON, or a `cycleId` that
+  disagrees with the filename, fails the run rather than clobbering it. Same
+  rule as `readLastManifestWindow()`.
+
+Dry-run artifacts (`cycle-<id>.dry-run.json`) are not the audit trail and are
+overwritten freely; they never affect the committed manifest.
 
 [splitstream-sdk-cli]: https://splitstream.gitbook.io/splitstream-sdk-cli/

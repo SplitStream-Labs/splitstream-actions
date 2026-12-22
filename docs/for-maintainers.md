@@ -1,6 +1,6 @@
 # For maintainers
 
-See the [cycle-close workflow input reference](./cycle-close-workflow.md) for every workflow input, repository variable, secret, and default. For relay simulation, timeout, and readback problems, use the [relay failure playbook](./relay-failure-playbook.md).
+See the [cycle-close workflow input reference](./cycle-close-workflow.md) for every workflow input, repository variable, secret, and default. For relay simulation, timeout, and readback problems, use the [relay failure playbook](./relay-failure-playbook.md). To seed the audit trail for the first time or restore a missing cycle 0 manifest, follow [Backfilling the cycle 0 manifest](./cycle-0-manifest-backfill.md).
 
 ## Before the first cycle
 
@@ -38,6 +38,7 @@ forced to `false`. `since` is not settable on this path.
 | `cycle_id` | — | Required for cycle 0 and dry runs; otherwise inferred from the committed `manifests/` trail. |
 | `since` | — | Cycle start boundary (ISO 8601). Required for cycle 0 and dry runs; otherwise the last committed manifest's `generatedAt`. |
 | `dry_run` | `false` | Compute the manifest and root only; skips queries, relay, and the manifest commit. |
+| `simulate_relay` | `false` | Relay dry-run: everything a real run does against the chain, but `post_cycle_root` is only simulated; skips the submit and the manifest commit. |
 | `commit_manifest` | `true` | Commit the generated manifest as the audit trail. |
 | `malware_scan` | `true` | Scan the checkout for malware indicators before computing the manifest; fails the run on high/critical findings. |
 
@@ -57,7 +58,8 @@ by design the run fails with a clear action-level error
 (`cycle_id input is required when no previous cycle manifest exists`) if it is
 missing when there is nothing in `manifests/` yet. Note that a cycle-0 run
 cannot use the schedule path at all: `since` is required in that case and the
-schedule path never supplies it. Run cycle 0 manually.
+schedule path never supplies it. Run cycle 0 manually; the step-by-step procedure
+is in [Backfilling the cycle 0 manifest](./cycle-0-manifest-backfill.md).
 
 ## The registry — `.github/splitstream.yml`
 
@@ -135,8 +137,10 @@ What to check in the log:
 - `ingested N merged PR(s) in window; M (PR, issue) contribution(s) with closing
   references` — N is PR volume, M is how many closing references were found.
 - `issues counted: handle=N, ...` — the denominator. Confirm nobody is missing.
-- Warnings for unregistered authors, each with their handle and issue count. Add
-  them to the registry before the real cycle; they are paid nothing this cycle.
+- Warnings for unregistered authors, each with their handle and issue count.
+  Add them to the registry before the real cycle; they are paid nothing this
+  cycle. The same list is emitted as the `unregistered_contributors` JSON output
+  (sorted, case-insensitively deduplicated) and appended to the job summary.
 - Warnings for an issue referenced as closed by PRs from different authors, with
   the issue key and claiming PRs — review before the denominator is trusted.
 - Warnings for PRs updated after merge (possible post-merge body edits), each
@@ -148,6 +152,43 @@ What to check in the log:
 - The manifest filename uses the `cycle_id` you passed, and for a real run the
   window log line reads `last committed cycle manifest: #N ...; new cycle #N+1
   window starts ...`.
+
+## Simulating the relay
+
+A `dry_run` never talks to the chain, so it cannot tell you whether the relay
+itself would work. Dispatch the workflow with `simulate_relay: true` for that.
+It behaves like a real run — `ORACLE_SECRET_KEY` is required, the window is
+inferred from the committed `manifests/` trail, the `get_cycle_info` sanity
+check runs, and the oracle identity is verified — then builds the exact
+`post_cycle_root` transaction and **simulates** it instead of submitting it.
+Nothing is signed or posted, the manifest is written as
+`manifests/cycle-<id>.dry-run.json` and not committed, so the next cycle's window
+does not move. It cannot be combined with `dry_run`.
+
+On success the log reads:
+
+> simulate_relay=true: post_cycle_root(N) simulation succeeded — NOT submitted,
+> nothing posted on-chain (minResourceFee=… stroops, estimatedFee=… stroops, latestLedger=…)
+
+and the job summary carries the same numbers under **Relay simulated (not
+submitted)**. `estimatedFee` is the inclusion fee plus the resource fee — what
+the oracle (or fee-bump) account needs to cover. The run fails, as a real relay
+would, if the simulation is rejected (re-posted or non-increasing cycle id, wrong
+oracle), if the vault's state must be restored first, or if the relay account
+does not exist.
+
+## Common relay errors
+
+- `relay account G... does not exist on testnet: fund it with XLM (testnet:
+  https://friendbot.stellar.org/?addr=G...) ...` — the oracle account was never
+  funded. Send it XLM (friendbot on testnet) and re-run.
+- `post_cycle_root transaction <hash> did not land: status=FAILED (ledger=N)` —
+  the transaction was included but failed; open the hash, or ledger `N`, on an
+  explorer to see why.
+- `unexpected get_cycle_info return type ...`, `... missing required fields ...`,
+  `get_cycle_info(N) simulation returned no value ...` — the contract's reply is
+  not a `CycleInfo`. The relay never guesses: check that `vaultContract` points at
+  a splitstream-core vault.
 
 ## What the run commits
 

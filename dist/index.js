@@ -40664,120 +40664,6 @@ class Contract {
 
 /***/ }),
 
-/***/ 7221:
-/***/ ((__unused_webpack___webpack_module__, __webpack_exports__, __nccwpck_require__) => {
-
-/* harmony export */ __nccwpck_require__.d(__webpack_exports__, {
-/* harmony export */   P: () => (/* binding */ FeeBumpTransaction)
-/* harmony export */ });
-/* harmony import */ var _hashing_js__WEBPACK_IMPORTED_MODULE_8__ = __nccwpck_require__(7935);
-/* harmony import */ var _transaction_js__WEBPACK_IMPORTED_MODULE_4__ = __nccwpck_require__(7271);
-/* harmony import */ var _transaction_base_js__WEBPACK_IMPORTED_MODULE_0__ = __nccwpck_require__(7164);
-/* harmony import */ var _xdr_util_js__WEBPACK_IMPORTED_MODULE_1__ = __nccwpck_require__(9838);
-/* harmony import */ var _util_decode_encode_muxed_account_js__WEBPACK_IMPORTED_MODULE_3__ = __nccwpck_require__(4473);
-/* harmony import */ var _xdr_generated_fee_bump_transaction_envelope_js__WEBPACK_IMPORTED_MODULE_9__ = __nccwpck_require__(7815);
-/* harmony import */ var _xdr_generated_transaction_envelope_js__WEBPACK_IMPORTED_MODULE_2__ = __nccwpck_require__(9675);
-/* harmony import */ var _xdr_generated_transaction_signature_payload_tagged_transaction_js__WEBPACK_IMPORTED_MODULE_5__ = __nccwpck_require__(1478);
-/* harmony import */ var _xdr_generated_transaction_signature_payload_js__WEBPACK_IMPORTED_MODULE_6__ = __nccwpck_require__(313);
-/* harmony import */ var _xdr_generated_hash_js__WEBPACK_IMPORTED_MODULE_7__ = __nccwpck_require__(4448);
-/* harmony import */ var _xdr_generated_fee_bump_transaction_js__WEBPACK_IMPORTED_MODULE_10__ = __nccwpck_require__(1570);
-
-
-
-
-
-
-
-
-
-
-
-
-
-class FeeBumpTransaction extends _transaction_base_js__WEBPACK_IMPORTED_MODULE_0__/* .TransactionBase */ .OB {
-  _feeSource;
-  _innerTransaction;
-  /**
-   * @param envelope - transaction envelope object or base64 encoded string.
-   * @param networkPassphrase - passphrase of the target Stellar network
-   *     (e.g. "Public Global Stellar Network ; September 2015").
-   */
-  constructor(envelope, networkPassphrase) {
-    const own = (0,_transaction_base_js__WEBPACK_IMPORTED_MODULE_0__/* .ownEnvelope */ .px)(
-      envelope,
-      (value) => (0,_xdr_util_js__WEBPACK_IMPORTED_MODULE_1__/* .isUnionVariant */ .$)(value, "envelopeTypeTxFeeBump"),
-      "envelopeTypeTxFeeBump"
-    );
-    const txEnvelope = own.value;
-    const tx = txEnvelope.tx;
-    const fee = tx.fee.toString();
-    const signatures = (txEnvelope.signatures || []).slice();
-    super(tx, signatures, fee, networkPassphrase);
-    const innerTxEnvelope = _xdr_generated_transaction_envelope_js__WEBPACK_IMPORTED_MODULE_2__/* .TransactionEnvelope */ .BB.envelopeTypeTx(
-      tx.innerTx.value
-    );
-    this._feeSource = (0,_util_decode_encode_muxed_account_js__WEBPACK_IMPORTED_MODULE_3__/* .encodeMuxedAccountToAddress */ .aQ)(this.tx.feeSource);
-    this._innerTransaction = new _transaction_js__WEBPACK_IMPORTED_MODULE_4__/* .Transaction */ .Z(
-      (0,_transaction_base_js__WEBPACK_IMPORTED_MODULE_0__/* .markSdkOwned */ .H9)(innerTxEnvelope),
-      networkPassphrase
-    );
-  }
-  /**
-   * The inner transaction that this fee bump wraps.
-   */
-  get innerTransaction() {
-    return this._innerTransaction;
-  }
-  /**
-   * The operations from the inner transaction.
-   */
-  get operations() {
-    return this._innerTransaction.operations;
-  }
-  /**
-   * The account paying the fee for this transaction.
-   */
-  get feeSource() {
-    return this._feeSource;
-  }
-  /**
-   * Returns the "signature base" of this transaction, which is the value
-   * that, when hashed, should be signed to create a signature that
-   * validators on the Stellar Network will accept.
-   *
-   * It is composed of a 4 prefix bytes followed by the xdr-encoded form
-   * of this transaction.
-   */
-  signatureBase() {
-    const taggedTransaction = _xdr_generated_transaction_signature_payload_tagged_transaction_js__WEBPACK_IMPORTED_MODULE_5__/* .TransactionSignaturePayloadTaggedTransaction */ .JO.envelopeTypeTxFeeBump(
-      this.tx
-    );
-    const txSignature = new _xdr_generated_transaction_signature_payload_js__WEBPACK_IMPORTED_MODULE_6__/* .TransactionSignaturePayload */ .Z({
-      networkId: _xdr_generated_hash_js__WEBPACK_IMPORTED_MODULE_7__/* .Hash */ .V.fromXdr((0,_hashing_js__WEBPACK_IMPORTED_MODULE_8__/* .hash */ .t)(this.networkPassphrase)),
-      taggedTransaction
-    });
-    return txSignature.toXdr();
-  }
-  /**
-   * To envelope returns a xdr.TransactionEnvelope which can be submitted to the network.
-   */
-  toEnvelope() {
-    const envelope = new _xdr_generated_fee_bump_transaction_envelope_js__WEBPACK_IMPORTED_MODULE_9__/* .FeeBumpTransactionEnvelope */ .d({
-      tx: _xdr_generated_fee_bump_transaction_js__WEBPACK_IMPORTED_MODULE_10__/* .FeeBumpTransaction */ .P.fromXdr(this.tx.toXdr()),
-      // make a copy of the tx
-      signatures: this.signatures.slice()
-      // make a copy of the signatures
-    });
-    return _xdr_generated_transaction_envelope_js__WEBPACK_IMPORTED_MODULE_2__/* .TransactionEnvelope */ .BB.envelopeTypeTxFeeBump(envelope);
-  }
-}
-
-
-//# sourceMappingURL=fee_bump_transaction.js.map
-
-
-/***/ }),
-
 /***/ 7935:
 /***/ ((__unused_webpack___webpack_module__, __webpack_exports__, __nccwpck_require__) => {
 
@@ -42113,259 +41999,6 @@ class Keypair {
 
 
 //# sourceMappingURL=keypair.js.map
-
-
-/***/ }),
-
-/***/ 5434:
-/***/ ((__unused_webpack___webpack_module__, __webpack_exports__, __nccwpck_require__) => {
-
-/* harmony export */ __nccwpck_require__.d(__webpack_exports__, {
-/* harmony export */   lD: () => (/* binding */ Memo)
-/* harmony export */ });
-/* unused harmony exports MemoHash, MemoID, MemoNone, MemoReturn, MemoText */
-/* harmony import */ var uint8array_extras__WEBPACK_IMPORTED_MODULE_0__ = __nccwpck_require__(5770);
-/* harmony import */ var _util_bignumber_js__WEBPACK_IMPORTED_MODULE_1__ = __nccwpck_require__(5459);
-/* harmony import */ var _xdr_index_js__WEBPACK_IMPORTED_MODULE_3__ = __nccwpck_require__(8940);
-/* harmony import */ var _xdr_generated_memo_js__WEBPACK_IMPORTED_MODULE_2__ = __nccwpck_require__(8043);
-/* harmony import */ var _xdr_generated_hash_js__WEBPACK_IMPORTED_MODULE_4__ = __nccwpck_require__(4448);
-
-
-
-
-
-
-const MemoNone = "none";
-const MemoID = "id";
-const MemoText = "text";
-const MemoHash = "hash";
-const MemoReturn = "return";
-class Memo {
-  _type;
-  _value;
-  /**
-   * @param type - `MemoNone`, `MemoID`, `MemoText`, `MemoHash` or `MemoReturn`
-   * @param value - `string` for `MemoID`, `MemoText`, `Uint8Array` or hex string for `MemoHash` or `MemoReturn`
-   */
-  constructor(type, value = null) {
-    this._type = type;
-    this._value = value;
-    switch (this._type) {
-      case MemoNone:
-        break;
-      case MemoID:
-        Memo._validateIdValue(value);
-        break;
-      case MemoText:
-        Memo._validateTextValue(value);
-        break;
-      case MemoHash:
-      case MemoReturn:
-        Memo._validateHashValue(value);
-        if (typeof value === "string") {
-          this._value = (0,uint8array_extras__WEBPACK_IMPORTED_MODULE_0__/* .hexToUint8Array */ .AS)(value);
-        }
-        break;
-      default:
-        throw new Error("Invalid memo type");
-    }
-  }
-  /**
-   * Contains memo type: `MemoNone`, `MemoID`, `MemoText`, `MemoHash` or `MemoReturn`
-   */
-  get type() {
-    return this._type;
-  }
-  set type(_type) {
-    throw new Error("Memo is immutable");
-  }
-  /**
-   * Contains memo value:
-   * * `null` for `MemoNone`,
-   * * `string` for `MemoID`,
-   * * `Uint8Array` for `MemoText` after decoding using `fromXdrObject`, original value otherwise,
-   * * `Uint8Array` for `MemoHash`, `MemoReturn`.
-   */
-  get value() {
-    switch (this._type) {
-      case MemoNone:
-        return null;
-      case MemoID:
-      case MemoText:
-        return this._value;
-      case MemoHash:
-      case MemoReturn:
-        return Uint8Array.from(this._value);
-      default:
-        throw new Error("Invalid memo type");
-    }
-  }
-  set value(_value) {
-    throw new Error("Memo is immutable");
-  }
-  static _validateIdValue(value) {
-    const error = new Error(`Expects a uint64 as a string. Got ${value}`);
-    if (typeof value !== "string") {
-      throw error;
-    }
-    if (!/^[0-9]+$/.test(value)) {
-      throw error;
-    }
-    let number;
-    try {
-      number = new _util_bignumber_js__WEBPACK_IMPORTED_MODULE_1__/* ["default"] */ .A(value);
-    } catch {
-      throw error;
-    }
-    if (!number.isFinite()) {
-      throw error;
-    }
-    if (number.isNaN()) {
-      throw error;
-    }
-    if (number.isNegative()) {
-      throw error;
-    }
-    if (!number.isInteger()) {
-      throw error;
-    }
-    if (number.isGreaterThan("18446744073709551615")) {
-      throw error;
-    }
-  }
-  static _validateTextValue(value) {
-    if (typeof value === "string") {
-      if ((0,uint8array_extras__WEBPACK_IMPORTED_MODULE_0__/* .stringToUint8Array */ .Al)(value).length > 28) {
-        throw new Error("Expects string or Uint8Array, max 28 bytes");
-      }
-    } else if (value instanceof Uint8Array) {
-      if (value.length > 28) {
-        throw new Error("Expects string or Uint8Array, max 28 bytes");
-      }
-    } else {
-      throw new Error("Expects string or Uint8Array, max 28 bytes");
-    }
-  }
-  static _validateHashValue(value) {
-    const error = new Error(
-      `Expects a 32 byte hash value or hex encoded string. Got ${String(value)}`
-    );
-    if (value === null || typeof value === "undefined") {
-      throw error;
-    }
-    let valueBytes;
-    if (typeof value === "string") {
-      if (!/^[0-9A-Fa-f]{64}$/g.test(value)) {
-        throw error;
-      }
-      valueBytes = (0,uint8array_extras__WEBPACK_IMPORTED_MODULE_0__/* .hexToUint8Array */ .AS)(value);
-    } else if (value instanceof Uint8Array) {
-      valueBytes = value;
-    } else {
-      throw error;
-    }
-    if (!valueBytes.length || valueBytes.length !== 32) {
-      throw error;
-    }
-  }
-  /**
-   * Returns an empty memo (`MemoNone`).
-   */
-  static none() {
-    return new Memo(MemoNone);
-  }
-  /**
-   * Creates and returns a `MemoText` memo.
-   *
-   * @param text - memo text. A JS string is UTF-8 encoded on the wire, and
-   *   a lone surrogate becomes U+FFFD with no error; pass a `Uint8Array`
-   *   for byte-exact content. A plain `number[]` is not
-   *   accepted (16.2.0 and earlier took one); wrap it: `new Uint8Array(arr)`.
-   */
-  static text(text) {
-    return new Memo(MemoText, text);
-  }
-  /**
-   * Creates and returns a `MemoID` memo.
-   *
-   * @param id - 64-bit number represented as a string
-   */
-  static id(id) {
-    return new Memo(MemoID, id);
-  }
-  /**
-   * Creates and returns a `MemoHash` memo.
-   *
-   * @param hash - 32 byte hash or hex encoded string
-   */
-  static hash(hash) {
-    return new Memo(MemoHash, hash);
-  }
-  /**
-   * Creates and returns a `MemoReturn` memo.
-   *
-   * @param hash - 32 byte hash or hex encoded string
-   */
-  static return(hash) {
-    return new Memo(MemoReturn, hash);
-  }
-  /**
-   * Returns XDR memo object.
-   */
-  toXdrObject() {
-    switch (this._type) {
-      case MemoNone:
-        return _xdr_generated_memo_js__WEBPACK_IMPORTED_MODULE_2__/* .Memo */ .lD.memoNone();
-      case MemoID:
-        return _xdr_generated_memo_js__WEBPACK_IMPORTED_MODULE_2__/* .Memo */ .lD.memoId(_xdr_index_js__WEBPACK_IMPORTED_MODULE_3__/* .Uint64 */ .Rf3.fromString(this._value));
-      case MemoText:
-        return _xdr_generated_memo_js__WEBPACK_IMPORTED_MODULE_2__/* .Memo */ .lD.memoText(this._value);
-      case MemoHash:
-        return _xdr_generated_memo_js__WEBPACK_IMPORTED_MODULE_2__/* .Memo */ .lD.memoHash(new _xdr_generated_hash_js__WEBPACK_IMPORTED_MODULE_4__/* .Hash */ .V(this._value));
-      case MemoReturn:
-        return _xdr_generated_memo_js__WEBPACK_IMPORTED_MODULE_2__/* .Memo */ .lD.memoReturn(new _xdr_generated_hash_js__WEBPACK_IMPORTED_MODULE_4__/* .Hash */ .V(this._value));
-      default:
-        throw new Error("Invalid memo type");
-    }
-  }
-  /**
-   * Returns {@link Memo} from XDR memo object.
-   *
-   * @param object - XDR memo object
-   */
-  static fromXdrObject(object) {
-    switch (object.type) {
-      case "memoId":
-        return Memo.id(object.value.toString());
-      case "memoText":
-        return Memo.text(Uint8Array.from(object.text.bytes));
-      case "memoHash":
-        return Memo.hash(object.value.toBytes());
-      case "memoReturn":
-        return Memo.return(object.value.toBytes());
-      case "memoNone":
-        return Memo.none();
-    }
-    throw new Error("Unknown type");
-  }
-  /**
-   * @deprecated Use {@link toXdrObject} instead.
-   * Deprecated in version v17.0.0
-   */
-  toXDRObject() {
-    return this.toXdrObject();
-  }
-  /**
-   * @deprecated Use {@link Memo.fromXdrObject} instead.
-   * Deprecated in version v17.0.0
-   */
-  static fromXDRObject(object) {
-    return Memo.fromXdrObject(object);
-  }
-}
-
-
-//# sourceMappingURL=memo.js.map
 
 
 /***/ }),
@@ -47780,610 +47413,7 @@ function unpackMuxedContract(raw) {
 
 /***/ }),
 
-/***/ 7271:
-/***/ ((__unused_webpack___webpack_module__, __webpack_exports__, __nccwpck_require__) => {
-
-/* harmony export */ __nccwpck_require__.d(__webpack_exports__, {
-/* harmony export */   Z: () => (/* binding */ Transaction)
-/* harmony export */ });
-/* harmony import */ var uint8array_extras__WEBPACK_IMPORTED_MODULE_7__ = __nccwpck_require__(5770);
-/* harmony import */ var _xdr_index_js__WEBPACK_IMPORTED_MODULE_19__ = __nccwpck_require__(8940);
-/* harmony import */ var _hashing_js__WEBPACK_IMPORTED_MODULE_11__ = __nccwpck_require__(7935);
-/* harmony import */ var _strkey_js__WEBPACK_IMPORTED_MODULE_2__ = __nccwpck_require__(3697);
-/* harmony import */ var _operation_js__WEBPACK_IMPORTED_MODULE_4__ = __nccwpck_require__(1843);
-/* harmony import */ var _memo_js__WEBPACK_IMPORTED_MODULE_5__ = __nccwpck_require__(5434);
-/* harmony import */ var _transaction_base_js__WEBPACK_IMPORTED_MODULE_0__ = __nccwpck_require__(7164);
-/* harmony import */ var _xdr_util_js__WEBPACK_IMPORTED_MODULE_1__ = __nccwpck_require__(9838);
-/* harmony import */ var _util_decode_encode_muxed_account_js__WEBPACK_IMPORTED_MODULE_3__ = __nccwpck_require__(4473);
-/* harmony import */ var _xdr_generated_transaction_signature_payload_tagged_transaction_js__WEBPACK_IMPORTED_MODULE_8__ = __nccwpck_require__(1478);
-/* harmony import */ var _xdr_generated_transaction_signature_payload_js__WEBPACK_IMPORTED_MODULE_9__ = __nccwpck_require__(313);
-/* harmony import */ var _xdr_generated_transaction_v1_envelope_js__WEBPACK_IMPORTED_MODULE_15__ = __nccwpck_require__(2431);
-/* harmony import */ var _xdr_generated_transaction_v0_envelope_js__WEBPACK_IMPORTED_MODULE_13__ = __nccwpck_require__(1618);
-/* harmony import */ var _xdr_generated_hash_id_preimage_operation_id_js__WEBPACK_IMPORTED_MODULE_17__ = __nccwpck_require__(5717);
-/* harmony import */ var _xdr_generated_transaction_js__WEBPACK_IMPORTED_MODULE_6__ = __nccwpck_require__(9598);
-/* harmony import */ var _xdr_generated_hash_js__WEBPACK_IMPORTED_MODULE_10__ = __nccwpck_require__(4448);
-/* harmony import */ var _xdr_generated_transaction_envelope_js__WEBPACK_IMPORTED_MODULE_12__ = __nccwpck_require__(9675);
-/* harmony import */ var _xdr_generated_transaction_v0_js__WEBPACK_IMPORTED_MODULE_14__ = __nccwpck_require__(4098);
-/* harmony import */ var _xdr_generated_hash_id_preimage_js__WEBPACK_IMPORTED_MODULE_16__ = __nccwpck_require__(9976);
-/* harmony import */ var _xdr_generated_public_key_js__WEBPACK_IMPORTED_MODULE_18__ = __nccwpck_require__(2959);
-/* harmony import */ var _xdr_generated_claimable_balance_id_js__WEBPACK_IMPORTED_MODULE_20__ = __nccwpck_require__(777);
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-class Transaction extends _transaction_base_js__WEBPACK_IMPORTED_MODULE_0__/* .TransactionBase */ .OB {
-  _envelopeType;
-  _source = "";
-  _memo;
-  _sequence;
-  _operations;
-  _timeBounds;
-  _ledgerBounds;
-  _minAccountSequence;
-  _minAccountSequenceAge;
-  _minAccountSequenceLedgerGap;
-  _extraSigners;
-  /**
-   * @param envelope - transaction envelope object or base64 encoded string
-   * @param networkPassphrase - passphrase of the target stellar network
-   *     (e.g. "Public Global Stellar Network ; September 2015")
-   */
-  constructor(envelope, networkPassphrase) {
-    const own = (0,_transaction_base_js__WEBPACK_IMPORTED_MODULE_0__/* .ownEnvelope */ .px)(
-      envelope,
-      (value) => (0,_xdr_util_js__WEBPACK_IMPORTED_MODULE_1__/* .isUnionVariant */ .$)(value, "envelopeTypeTxV0") || (0,_xdr_util_js__WEBPACK_IMPORTED_MODULE_1__/* .isUnionVariant */ .$)(value, "envelopeTypeTx"),
-      "envelopeTypeTxV0 or envelopeTypeTx"
-    );
-    const envelopeType = own.type;
-    const txEnvelope = own.value;
-    const tx = txEnvelope.tx;
-    const fee = tx.fee.toString();
-    const signatures = (txEnvelope.signatures || []).slice();
-    super(tx, signatures, fee, networkPassphrase);
-    this._envelopeType = envelopeType;
-    this._memo = tx.memo;
-    this._sequence = tx.seqNum.toString();
-    switch (this._envelopeType) {
-      case "envelopeTypeTxV0":
-        this._source = _strkey_js__WEBPACK_IMPORTED_MODULE_2__/* .StrKey */ .L8.encodeEd25519PublicKey(
-          tx.sourceAccountEd25519.toBytes()
-        );
-        break;
-      default:
-        this._source = (0,_util_decode_encode_muxed_account_js__WEBPACK_IMPORTED_MODULE_3__/* .encodeMuxedAccountToAddress */ .aQ)(
-          tx.sourceAccount
-        );
-        break;
-    }
-    let condV2 = null;
-    let timeBounds = null;
-    switch (this._envelopeType) {
-      case "envelopeTypeTxV0":
-        timeBounds = tx.timeBounds;
-        break;
-      case "envelopeTypeTx": {
-        const cond = tx.cond;
-        switch (cond.type) {
-          case "precondTime":
-            timeBounds = cond.value;
-            break;
-          case "precondV2":
-            condV2 = cond.value;
-            timeBounds = condV2.timeBounds;
-            break;
-        }
-        break;
-      }
-    }
-    if (timeBounds) {
-      this._timeBounds = {
-        minTime: timeBounds.minTime.toString(),
-        maxTime: timeBounds.maxTime.toString()
-      };
-    }
-    if (condV2) {
-      const ledgerBounds = condV2.ledgerBounds;
-      if (ledgerBounds) {
-        this._ledgerBounds = {
-          minLedger: ledgerBounds.minLedger,
-          maxLedger: ledgerBounds.maxLedger
-        };
-      }
-      const minSeq = condV2.minSeqNum;
-      if (minSeq) {
-        this._minAccountSequence = minSeq.toString();
-      }
-      this._minAccountSequenceAge = condV2.minSeqAge;
-      this._minAccountSequenceLedgerGap = condV2.minSeqLedgerGap;
-      this._extraSigners = condV2.extraSigners;
-    }
-    const operations = tx.operations || [];
-    this._operations = operations.map(
-      (op) => _operation_js__WEBPACK_IMPORTED_MODULE_4__/* .Operation */ .I.fromXdrObject(op)
-    );
-  }
-  /**
-   * The time bounds for this transaction, with `minTime` and `maxTime` as
-   * 64-bit unix timestamps (strings).
-   */
-  get timeBounds() {
-    return this._timeBounds;
-  }
-  set timeBounds(_value) {
-    throw new Error("Transaction is immutable");
-  }
-  /**
-   * The ledger bounds for this transaction, with `minLedger` (uint32) and
-   * `maxLedger` (uint32, or 0 for no upper bound).
-   */
-  get ledgerBounds() {
-    return this._ledgerBounds;
-  }
-  set ledgerBounds(_value) {
-    throw new Error("Transaction is immutable");
-  }
-  /** The minimum account sequence (64-bit, as a string). */
-  get minAccountSequence() {
-    return this._minAccountSequence;
-  }
-  set minAccountSequence(_value) {
-    throw new Error("Transaction is immutable");
-  }
-  /** The minimum account sequence age (64-bit number of seconds). */
-  get minAccountSequenceAge() {
-    return this._minAccountSequenceAge;
-  }
-  set minAccountSequenceAge(_value) {
-    throw new Error("Transaction is immutable");
-  }
-  /** The minimum account sequence ledger gap (32-bit number of ledgers). */
-  get minAccountSequenceLedgerGap() {
-    return this._minAccountSequenceLedgerGap;
-  }
-  set minAccountSequenceLedgerGap(_value) {
-    throw new Error("Transaction is immutable");
-  }
-  /**
-   * Array of extra signers as XDR objects; use {@link SignerKey.encodeSignerKey}
-   * to convert to StrKey strings.
-   */
-  get extraSigners() {
-    return this._extraSigners;
-  }
-  set extraSigners(_value) {
-    throw new Error("Transaction is immutable");
-  }
-  /** The sequence number for this transaction. */
-  get sequence() {
-    return this._sequence;
-  }
-  set sequence(_value) {
-    throw new Error("Transaction is immutable");
-  }
-  /** The source account for this transaction. */
-  get source() {
-    return this._source;
-  }
-  set source(_value) {
-    throw new Error("Transaction is immutable");
-  }
-  /** The list of operations in this transaction. */
-  get operations() {
-    return this._operations;
-  }
-  set operations(_value) {
-    throw new Error("Transaction is immutable");
-  }
-  /** The memo attached to this transaction. */
-  get memo() {
-    return _memo_js__WEBPACK_IMPORTED_MODULE_5__/* .Memo */ .lD.fromXdrObject(this._memo);
-  }
-  set memo(_value) {
-    throw new Error("Transaction is immutable");
-  }
-  /**
-   * Returns the "signature base" of this transaction, which is the value
-   * that, when hashed, should be signed to create a signature that
-   * validators on the Stellar Network will accept.
-   *
-   * It is composed of a 4 prefix bytes followed by the xdr-encoded form
-   * of this transaction.
-   */
-  signatureBase() {
-    let tx = this.tx;
-    if (this._envelopeType === "envelopeTypeTxV0") {
-      tx = _xdr_generated_transaction_js__WEBPACK_IMPORTED_MODULE_6__/* .Transaction */ .Z.fromXdr(
-        (0,uint8array_extras__WEBPACK_IMPORTED_MODULE_7__/* .concatUint8Arrays */ .VE)([
-          // TransactionV0 is a transaction with the AccountID discriminant
-          // stripped off, we need to put it back to build a valid transaction
-          // which we can use to build a TransactionSignaturePayloadTaggedTransaction
-          new Uint8Array(4),
-          // AccountID discriminant: publicKeyTypeEd25519 = 0
-          tx.toXdr()
-        ])
-      );
-    }
-    const taggedTransaction = _xdr_generated_transaction_signature_payload_tagged_transaction_js__WEBPACK_IMPORTED_MODULE_8__/* .TransactionSignaturePayloadTaggedTransaction */ .JO.envelopeTypeTx(
-      tx
-    );
-    const txSignature = new _xdr_generated_transaction_signature_payload_js__WEBPACK_IMPORTED_MODULE_9__/* .TransactionSignaturePayload */ .Z({
-      networkId: _xdr_generated_hash_js__WEBPACK_IMPORTED_MODULE_10__/* .Hash */ .V.fromXdr((0,_hashing_js__WEBPACK_IMPORTED_MODULE_11__/* .hash */ .t)(this.networkPassphrase)),
-      taggedTransaction
-    });
-    return txSignature.toXdr();
-  }
-  /**
-   * To envelope returns a xdr.TransactionEnvelope which can be submitted to the network.
-   */
-  toEnvelope() {
-    const rawTx = this.tx.toXdr();
-    const signatures = this.signatures.slice();
-    let envelope;
-    switch (this._envelopeType) {
-      case "envelopeTypeTxV0":
-        envelope = _xdr_generated_transaction_envelope_js__WEBPACK_IMPORTED_MODULE_12__/* .TransactionEnvelope */ .BB.envelopeTypeTxV0(
-          new _xdr_generated_transaction_v0_envelope_js__WEBPACK_IMPORTED_MODULE_13__/* .TransactionV0Envelope */ .$({
-            tx: _xdr_generated_transaction_v0_js__WEBPACK_IMPORTED_MODULE_14__/* .TransactionV0 */ .D.fromXdr(rawTx),
-            // make a copy of tx
-            signatures
-          })
-        );
-        break;
-      case "envelopeTypeTx":
-        envelope = _xdr_generated_transaction_envelope_js__WEBPACK_IMPORTED_MODULE_12__/* .TransactionEnvelope */ .BB.envelopeTypeTx(
-          new _xdr_generated_transaction_v1_envelope_js__WEBPACK_IMPORTED_MODULE_15__/* .TransactionV1Envelope */ .Q({
-            tx: _xdr_generated_transaction_js__WEBPACK_IMPORTED_MODULE_6__/* .Transaction */ .Z.fromXdr(rawTx),
-            // make a copy of tx
-            signatures
-          })
-        );
-        break;
-      default:
-        throw new Error(
-          `Invalid TransactionEnvelope: expected an envelopeTypeTxV0 or envelopeTypeTx but received an ${this._envelopeType}.`
-        );
-    }
-    return envelope;
-  }
-  /**
-   * Calculate the claimable balance ID for an operation within the transaction.
-   *
-   * @param opIndex - the index of the CreateClaimableBalance op
-   *
-   * @throws for invalid `opIndex` value, if op at `opIndex` is not
-   *    `CreateClaimableBalance`, or for general XDR un/marshalling failures
-   *
-   * @see https://github.com/stellar/go/blob/d712346e61e288d450b0c08038c158f8848cc3e4/txnbuild/transaction.go#L392-L435
-   *
-   */
-  getClaimableBalanceId(opIndex) {
-    if (!Number.isInteger(opIndex) || opIndex < 0 || opIndex >= this.operations.length) {
-      throw new RangeError("invalid operation index");
-    }
-    const op = this.operations[opIndex];
-    if (op === void 0) {
-      throw new RangeError("invalid operation index");
-    }
-    try {
-      _operation_js__WEBPACK_IMPORTED_MODULE_4__/* .Operation */ .I.createClaimableBalance(
-        op
-      );
-    } catch (err) {
-      throw new TypeError(
-        `expected createClaimableBalance, got ${op.type}: ${String(err)}`
-      );
-    }
-    const account = _strkey_js__WEBPACK_IMPORTED_MODULE_2__/* .StrKey */ .L8.decodeEd25519PublicKey(
-      (0,_util_decode_encode_muxed_account_js__WEBPACK_IMPORTED_MODULE_3__/* .extractBaseAddress */ .Rm)(this.source)
-    );
-    const operationId = _xdr_generated_hash_id_preimage_js__WEBPACK_IMPORTED_MODULE_16__/* .HashIdPreimage */ .co.envelopeTypeOpId(
-      new _xdr_generated_hash_id_preimage_operation_id_js__WEBPACK_IMPORTED_MODULE_17__/* .HashIdPreimageOperationId */ .Y({
-        sourceAccount: _xdr_generated_public_key_js__WEBPACK_IMPORTED_MODULE_18__/* .PublicKey */ .J.publicKeyTypeEd25519(account),
-        seqNum: _xdr_index_js__WEBPACK_IMPORTED_MODULE_19__/* .Int64 */ .CGN.fromString(this.sequence),
-        opNum: opIndex
-      })
-    );
-    const opIdHash = (0,_hashing_js__WEBPACK_IMPORTED_MODULE_11__/* .hash */ .t)(operationId.toXdr("raw"));
-    const balanceId = _xdr_generated_claimable_balance_id_js__WEBPACK_IMPORTED_MODULE_20__/* .ClaimableBalanceId */ ._.claimableBalanceIdTypeV0(
-      new _xdr_generated_hash_js__WEBPACK_IMPORTED_MODULE_10__/* .Hash */ .V(opIdHash)
-    );
-    return balanceId.toXdr("hex");
-  }
-}
-
-
-//# sourceMappingURL=transaction.js.map
-
-
-/***/ }),
-
-/***/ 7164:
-/***/ ((__unused_webpack___webpack_module__, __webpack_exports__, __nccwpck_require__) => {
-
-/* harmony export */ __nccwpck_require__.d(__webpack_exports__, {
-/* harmony export */   H9: () => (/* binding */ markSdkOwned),
-/* harmony export */   OB: () => (/* binding */ TransactionBase),
-/* harmony export */   px: () => (/* binding */ ownEnvelope)
-/* harmony export */ });
-/* harmony import */ var uint8array_extras__WEBPACK_IMPORTED_MODULE_7__ = __nccwpck_require__(5770);
-/* harmony import */ var _util_base64_js__WEBPACK_IMPORTED_MODULE_1__ = __nccwpck_require__(5601);
-/* harmony import */ var _hashing_js__WEBPACK_IMPORTED_MODULE_8__ = __nccwpck_require__(7935);
-/* harmony import */ var _keypair_js__WEBPACK_IMPORTED_MODULE_5__ = __nccwpck_require__(8477);
-/* harmony import */ var _xdr_generated_transaction_js__WEBPACK_IMPORTED_MODULE_2__ = __nccwpck_require__(9598);
-/* harmony import */ var _xdr_generated_transaction_v0_js__WEBPACK_IMPORTED_MODULE_3__ = __nccwpck_require__(4098);
-/* harmony import */ var _xdr_generated_fee_bump_transaction_js__WEBPACK_IMPORTED_MODULE_4__ = __nccwpck_require__(1570);
-/* harmony import */ var _xdr_generated_transaction_envelope_js__WEBPACK_IMPORTED_MODULE_0__ = __nccwpck_require__(9675);
-/* harmony import */ var _xdr_generated_decorated_signature_js__WEBPACK_IMPORTED_MODULE_6__ = __nccwpck_require__(4938);
-
-
-
-
-
-
-
-
-
-
-
-const sdkOwned = /* @__PURE__ */ new WeakSet();
-function markSdkOwned(envelope) {
-  sdkOwned.add(envelope);
-  return envelope;
-}
-function ownEnvelope(envelope, isExpected, expected) {
-  const isString = typeof envelope === "string";
-  const input = isString ? _xdr_generated_transaction_envelope_js__WEBPACK_IMPORTED_MODULE_0__/* .TransactionEnvelope */ .BB.fromXdr((0,_util_base64_js__WEBPACK_IMPORTED_MODULE_1__/* .base64ToUint8Array */ .E)(envelope)) : envelope;
-  if (!isExpected(input)) {
-    throw new Error(
-      `Invalid TransactionEnvelope: expected an ${expected} but received an ${input.type}.`
-    );
-  }
-  if (isString || sdkOwned.has(input)) {
-    return input;
-  }
-  let own;
-  try {
-    own = _xdr_generated_transaction_envelope_js__WEBPACK_IMPORTED_MODULE_0__/* .TransactionEnvelope */ .BB.fromXdr(input.toXdr());
-  } catch (error) {
-    throw new Error(
-      `Invalid TransactionEnvelope: ${error instanceof Error ? error.message : String(error)}`
-    );
-  }
-  if (!isExpected(own)) {
-    throw new Error(
-      `TransactionEnvelope changed type in the copy: ${input.type} became ${own.type}.`
-    );
-  }
-  return own;
-}
-class TransactionBase {
-  _tx;
-  _signatures;
-  _fee;
-  _networkPassphrase;
-  constructor(tx, signatures, fee, networkPassphrase) {
-    if (typeof networkPassphrase !== "string") {
-      throw new Error(
-        `Invalid passphrase provided to Transaction: expected a string but got a ${typeof networkPassphrase}`
-      );
-    }
-    this._networkPassphrase = networkPassphrase;
-    this._tx = tx;
-    this._signatures = signatures;
-    this._fee = fee;
-  }
-  /** The list of signatures for this transaction. */
-  get signatures() {
-    return this._signatures;
-  }
-  set signatures(_value) {
-    throw new Error("Transaction is immutable");
-  }
-  /**
-   * The underlying XDR transaction object.
-   *
-   * Returns a defensive copy so that external mutations cannot alter the
-   * transaction that will be signed or serialized.
-   *
-   * @throws if the internal transaction is not a recognized XDR type
-   */
-  get tx() {
-    const buf = this._tx.toXdr();
-    if (this._tx instanceof _xdr_generated_transaction_js__WEBPACK_IMPORTED_MODULE_2__/* .Transaction */ .Z) {
-      return _xdr_generated_transaction_js__WEBPACK_IMPORTED_MODULE_2__/* .Transaction */ .Z.fromXdr(buf);
-    }
-    if (this._tx instanceof _xdr_generated_transaction_v0_js__WEBPACK_IMPORTED_MODULE_3__/* .TransactionV0 */ .D) {
-      return _xdr_generated_transaction_v0_js__WEBPACK_IMPORTED_MODULE_3__/* .TransactionV0 */ .D.fromXdr(buf);
-    }
-    if (this._tx instanceof _xdr_generated_fee_bump_transaction_js__WEBPACK_IMPORTED_MODULE_4__/* .FeeBumpTransaction */ .P) {
-      return _xdr_generated_fee_bump_transaction_js__WEBPACK_IMPORTED_MODULE_4__/* .FeeBumpTransaction */ .P.fromXdr(buf);
-    }
-    throw new Error("Unknown transaction type");
-  }
-  set tx(_value) {
-    throw new Error("Transaction is immutable");
-  }
-  /** The total fee for this transaction, in stroops. */
-  get fee() {
-    return this._fee;
-  }
-  set fee(_value) {
-    throw new Error("Transaction is immutable");
-  }
-  /** The network passphrase for this transaction. */
-  get networkPassphrase() {
-    return this._networkPassphrase;
-  }
-  set networkPassphrase(_networkPassphrase) {
-    throw new Error("Transaction is immutable");
-  }
-  /**
-   * Signs the transaction with the given {@link Keypair}.
-   * @param keypairs - Keypairs of signers
-   */
-  sign(...keypairs) {
-    const txHash = this.hash();
-    keypairs.forEach((kp) => {
-      const sig = kp.signDecorated(txHash);
-      this.signatures.push(sig);
-    });
-  }
-  /**
-   * Signs a transaction with the given {@link Keypair}. Useful if someone sends
-   * you a transaction XDR for you to sign and return (see
-   * {@link addSignature} for more information).
-   *
-   * When you get a transaction XDR to sign....
-   * - Instantiate a `Transaction` object with the XDR
-   * - Use {@link Keypair} to generate a keypair object for your Stellar seed.
-   * - Run `getKeypairSignature` with that keypair
-   * - Send back the signature along with your publicKey (not your secret seed!)
-   *
-   * Example:
-   * ```javascript
-   * // `transactionXDR` is a string from the person generating the transaction
-   * const transaction = new Transaction(transactionXDR, networkPassphrase);
-   * const keypair = Keypair.fromSecret(myStellarSeed);
-   * return transaction.getKeypairSignature(keypair);
-   * ```
-   *
-   * Returns the base64-encoded signature string for the given keypair.
-   *
-   * @param keypair - Keypair of signer
-   */
-  getKeypairSignature(keypair) {
-    return (0,_util_base64_js__WEBPACK_IMPORTED_MODULE_1__/* .uint8ArrayToBase64 */ .Y)(keypair.sign(this.hash()));
-  }
-  /**
-   * Add a signature to the transaction. Useful when a party wants to pre-sign
-   * a transaction but doesn't want to give access to their secret keys.
-   * This will also verify whether the signature is valid.
-   *
-   * Here's how you would use this feature to solicit multiple signatures.
-   * - Use `TransactionBuilder` to build a new transaction.
-   * - Make sure to set a long enough timeout on that transaction to give your
-   * signers enough time to sign!
-   * - Once you build the transaction, use `transaction.toXdr()` to get the
-   * base64-encoded XDR string.
-   * - _Warning!_ Once you've built this transaction, don't submit any other
-   * transactions onto your account! Doing so will invalidate this pre-compiled
-   * transaction!
-   * - Send this XDR string to your other parties. They can use the instructions
-   * for {@link getKeypairSignature} to sign the transaction.
-   * - They should send you back their `publicKey` and the `signature` string
-   * from {@link getKeypairSignature}, both of which you pass to
-   * this function.
-   *
-   * @param publicKey - the public key of the signer
-   * @param signature - the base64 value of the signature XDR
-   */
-  addSignature(publicKey = "", signature = "") {
-    if (!signature || typeof signature !== "string") {
-      throw new Error("Invalid signature");
-    }
-    if (!publicKey || typeof publicKey !== "string") {
-      throw new Error("Invalid publicKey");
-    }
-    let keypair;
-    let hint;
-    const signatureBytes = (0,_util_base64_js__WEBPACK_IMPORTED_MODULE_1__/* .base64ToUint8Array */ .E)(signature);
-    try {
-      keypair = _keypair_js__WEBPACK_IMPORTED_MODULE_5__/* .Keypair */ .A.fromPublicKey(publicKey);
-      hint = keypair.signatureHint();
-    } catch {
-      throw new Error("Invalid publicKey");
-    }
-    if (!keypair.verify(this.hash(), signatureBytes)) {
-      throw new Error("Invalid signature");
-    }
-    this.signatures.push(
-      new _xdr_generated_decorated_signature_js__WEBPACK_IMPORTED_MODULE_6__/* .DecoratedSignature */ .O({
-        hint,
-        signature: signatureBytes
-      })
-    );
-  }
-  /**
-   * Add a decorated signature directly to the transaction envelope.
-   *
-   * @param signature - raw signature to add
-   *
-   * @see Keypair.signDecorated
-   * @see Keypair.signPayloadDecorated
-   */
-  addDecoratedSignature(signature) {
-    this.signatures.push(signature);
-  }
-  /**
-   * Add `hashX` signer preimage as signature.
-   * @param preimage - preimage of hash used as signer
-   */
-  signHashX(preimage) {
-    if (typeof preimage === "string") {
-      preimage = (0,uint8array_extras__WEBPACK_IMPORTED_MODULE_7__/* .hexToUint8Array */ .AS)(preimage);
-    }
-    if (preimage.length > 64) {
-      throw new Error("preimage cannot be longer than 64 bytes");
-    }
-    const signature = preimage;
-    const hashX = (0,_hashing_js__WEBPACK_IMPORTED_MODULE_8__/* .hash */ .t)(preimage);
-    const hint = hashX.subarray(hashX.length - 4);
-    this.signatures.push(new _xdr_generated_decorated_signature_js__WEBPACK_IMPORTED_MODULE_6__/* .DecoratedSignature */ .O({ hint, signature }));
-  }
-  /**
-   * Returns a hash for this transaction, suitable for signing.
-   */
-  hash() {
-    return (0,_hashing_js__WEBPACK_IMPORTED_MODULE_8__/* .hash */ .t)(this.signatureBase());
-  }
-  /** Returns the signature base for this transaction, to be overridden by subclasses. */
-  signatureBase() {
-    throw new Error("Implement in subclass");
-  }
-  /** Returns the XDR transaction envelope, to be overridden by subclasses. */
-  toEnvelope() {
-    throw new Error("Implement in subclass");
-  }
-  /**
-   * Returns the transaction envelope as a base64-encoded XDR string.
-   */
-  toXdr() {
-    return this.toEnvelope().toXdr("base64");
-  }
-  /**
-   * @deprecated Use {@link toXdr} instead.
-   * Deprecated in version v17.0.0
-   */
-  toXDR() {
-    return this.toXdr();
-  }
-}
-
-
-//# sourceMappingURL=transaction_base.js.map
-
-
-/***/ }),
-
-/***/ 2931:
+/***/ 1738:
 /***/ ((__unused_webpack___webpack_module__, __webpack_exports__, __nccwpck_require__) => {
 
 
@@ -48522,12 +47552,1086 @@ class MuxedAccount {
 
 //# sourceMappingURL=muxed_account.js.map
 
-// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/transaction.js
-var transaction = __nccwpck_require__(7271);
-// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/fee_bump_transaction.js
-var fee_bump_transaction = __nccwpck_require__(7221);
-// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/transaction_base.js
-var transaction_base = __nccwpck_require__(7164);
+// EXTERNAL MODULE: ./node_modules/uint8array-extras/index.js
+var uint8array_extras = __nccwpck_require__(5770);
+// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/hashing.js
+var hashing = __nccwpck_require__(7935);
+// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/operation.js + 36 modules
+var base_operation = __nccwpck_require__(1843);
+// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/generated/memo.js + 1 modules
+var memo = __nccwpck_require__(8043);
+// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/generated/hash.js
+var hash = __nccwpck_require__(4448);
+;// CONCATENATED MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/memo.js
+
+
+
+
+
+
+const MemoNone = "none";
+const MemoID = "id";
+const MemoText = "text";
+const MemoHash = "hash";
+const MemoReturn = "return";
+class Memo {
+  _type;
+  _value;
+  /**
+   * @param type - `MemoNone`, `MemoID`, `MemoText`, `MemoHash` or `MemoReturn`
+   * @param value - `string` for `MemoID`, `MemoText`, `Uint8Array` or hex string for `MemoHash` or `MemoReturn`
+   */
+  constructor(type, value = null) {
+    this._type = type;
+    this._value = value;
+    switch (this._type) {
+      case MemoNone:
+        break;
+      case MemoID:
+        Memo._validateIdValue(value);
+        break;
+      case MemoText:
+        Memo._validateTextValue(value);
+        break;
+      case MemoHash:
+      case MemoReturn:
+        Memo._validateHashValue(value);
+        if (typeof value === "string") {
+          this._value = (0,uint8array_extras/* hexToUint8Array */.AS)(value);
+        }
+        break;
+      default:
+        throw new Error("Invalid memo type");
+    }
+  }
+  /**
+   * Contains memo type: `MemoNone`, `MemoID`, `MemoText`, `MemoHash` or `MemoReturn`
+   */
+  get type() {
+    return this._type;
+  }
+  set type(_type) {
+    throw new Error("Memo is immutable");
+  }
+  /**
+   * Contains memo value:
+   * * `null` for `MemoNone`,
+   * * `string` for `MemoID`,
+   * * `Uint8Array` for `MemoText` after decoding using `fromXdrObject`, original value otherwise,
+   * * `Uint8Array` for `MemoHash`, `MemoReturn`.
+   */
+  get value() {
+    switch (this._type) {
+      case MemoNone:
+        return null;
+      case MemoID:
+      case MemoText:
+        return this._value;
+      case MemoHash:
+      case MemoReturn:
+        return Uint8Array.from(this._value);
+      default:
+        throw new Error("Invalid memo type");
+    }
+  }
+  set value(_value) {
+    throw new Error("Memo is immutable");
+  }
+  static _validateIdValue(value) {
+    const error = new Error(`Expects a uint64 as a string. Got ${value}`);
+    if (typeof value !== "string") {
+      throw error;
+    }
+    if (!/^[0-9]+$/.test(value)) {
+      throw error;
+    }
+    let number;
+    try {
+      number = new bignumber/* default */.A(value);
+    } catch {
+      throw error;
+    }
+    if (!number.isFinite()) {
+      throw error;
+    }
+    if (number.isNaN()) {
+      throw error;
+    }
+    if (number.isNegative()) {
+      throw error;
+    }
+    if (!number.isInteger()) {
+      throw error;
+    }
+    if (number.isGreaterThan("18446744073709551615")) {
+      throw error;
+    }
+  }
+  static _validateTextValue(value) {
+    if (typeof value === "string") {
+      if ((0,uint8array_extras/* stringToUint8Array */.Al)(value).length > 28) {
+        throw new Error("Expects string or Uint8Array, max 28 bytes");
+      }
+    } else if (value instanceof Uint8Array) {
+      if (value.length > 28) {
+        throw new Error("Expects string or Uint8Array, max 28 bytes");
+      }
+    } else {
+      throw new Error("Expects string or Uint8Array, max 28 bytes");
+    }
+  }
+  static _validateHashValue(value) {
+    const error = new Error(
+      `Expects a 32 byte hash value or hex encoded string. Got ${String(value)}`
+    );
+    if (value === null || typeof value === "undefined") {
+      throw error;
+    }
+    let valueBytes;
+    if (typeof value === "string") {
+      if (!/^[0-9A-Fa-f]{64}$/g.test(value)) {
+        throw error;
+      }
+      valueBytes = (0,uint8array_extras/* hexToUint8Array */.AS)(value);
+    } else if (value instanceof Uint8Array) {
+      valueBytes = value;
+    } else {
+      throw error;
+    }
+    if (!valueBytes.length || valueBytes.length !== 32) {
+      throw error;
+    }
+  }
+  /**
+   * Returns an empty memo (`MemoNone`).
+   */
+  static none() {
+    return new Memo(MemoNone);
+  }
+  /**
+   * Creates and returns a `MemoText` memo.
+   *
+   * @param text - memo text. A JS string is UTF-8 encoded on the wire, and
+   *   a lone surrogate becomes U+FFFD with no error; pass a `Uint8Array`
+   *   for byte-exact content. A plain `number[]` is not
+   *   accepted (16.2.0 and earlier took one); wrap it: `new Uint8Array(arr)`.
+   */
+  static text(text) {
+    return new Memo(MemoText, text);
+  }
+  /**
+   * Creates and returns a `MemoID` memo.
+   *
+   * @param id - 64-bit number represented as a string
+   */
+  static id(id) {
+    return new Memo(MemoID, id);
+  }
+  /**
+   * Creates and returns a `MemoHash` memo.
+   *
+   * @param hash - 32 byte hash or hex encoded string
+   */
+  static hash(hash) {
+    return new Memo(MemoHash, hash);
+  }
+  /**
+   * Creates and returns a `MemoReturn` memo.
+   *
+   * @param hash - 32 byte hash or hex encoded string
+   */
+  static return(hash) {
+    return new Memo(MemoReturn, hash);
+  }
+  /**
+   * Returns XDR memo object.
+   */
+  toXdrObject() {
+    switch (this._type) {
+      case MemoNone:
+        return memo/* Memo */.lD.memoNone();
+      case MemoID:
+        return memo/* Memo */.lD.memoId(xdr/* Uint64 */.Rf3.fromString(this._value));
+      case MemoText:
+        return memo/* Memo */.lD.memoText(this._value);
+      case MemoHash:
+        return memo/* Memo */.lD.memoHash(new hash/* Hash */.V(this._value));
+      case MemoReturn:
+        return memo/* Memo */.lD.memoReturn(new hash/* Hash */.V(this._value));
+      default:
+        throw new Error("Invalid memo type");
+    }
+  }
+  /**
+   * Returns {@link Memo} from XDR memo object.
+   *
+   * @param object - XDR memo object
+   */
+  static fromXdrObject(object) {
+    switch (object.type) {
+      case "memoId":
+        return Memo.id(object.value.toString());
+      case "memoText":
+        return Memo.text(Uint8Array.from(object.text.bytes));
+      case "memoHash":
+        return Memo.hash(object.value.toBytes());
+      case "memoReturn":
+        return Memo.return(object.value.toBytes());
+      case "memoNone":
+        return Memo.none();
+    }
+    throw new Error("Unknown type");
+  }
+  /**
+   * @deprecated Use {@link toXdrObject} instead.
+   * Deprecated in version v17.0.0
+   */
+  toXDRObject() {
+    return this.toXdrObject();
+  }
+  /**
+   * @deprecated Use {@link Memo.fromXdrObject} instead.
+   * Deprecated in version v17.0.0
+   */
+  static fromXDRObject(object) {
+    return Memo.fromXdrObject(object);
+  }
+}
+
+
+//# sourceMappingURL=memo.js.map
+
+// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/util/base64.js
+var base64 = __nccwpck_require__(5601);
+// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/keypair.js + 2 modules
+var base_keypair = __nccwpck_require__(8477);
+// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/generated/transaction.js
+var transaction = __nccwpck_require__(9598);
+// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/generated/transaction-v0.js + 1 modules
+var transaction_v0 = __nccwpck_require__(4098);
+// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/generated/fee-bump-transaction.js
+var fee_bump_transaction = __nccwpck_require__(1570);
+// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/generated/transaction-envelope.js
+var transaction_envelope = __nccwpck_require__(9675);
+// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/generated/decorated-signature.js + 1 modules
+var decorated_signature = __nccwpck_require__(4938);
+;// CONCATENATED MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/transaction_base.js
+
+
+
+
+
+
+
+
+
+
+
+const sdkOwned = /* @__PURE__ */ new WeakSet();
+function markSdkOwned(envelope) {
+  sdkOwned.add(envelope);
+  return envelope;
+}
+function ownEnvelope(envelope, isExpected, expected) {
+  const isString = typeof envelope === "string";
+  const input = isString ? transaction_envelope/* TransactionEnvelope */.BB.fromXdr((0,base64/* base64ToUint8Array */.E)(envelope)) : envelope;
+  if (!isExpected(input)) {
+    throw new Error(
+      `Invalid TransactionEnvelope: expected an ${expected} but received an ${input.type}.`
+    );
+  }
+  if (isString || sdkOwned.has(input)) {
+    return input;
+  }
+  let own;
+  try {
+    own = transaction_envelope/* TransactionEnvelope */.BB.fromXdr(input.toXdr());
+  } catch (error) {
+    throw new Error(
+      `Invalid TransactionEnvelope: ${error instanceof Error ? error.message : String(error)}`
+    );
+  }
+  if (!isExpected(own)) {
+    throw new Error(
+      `TransactionEnvelope changed type in the copy: ${input.type} became ${own.type}.`
+    );
+  }
+  return own;
+}
+class TransactionBase {
+  _tx;
+  _signatures;
+  _fee;
+  _networkPassphrase;
+  constructor(tx, signatures, fee, networkPassphrase) {
+    if (typeof networkPassphrase !== "string") {
+      throw new Error(
+        `Invalid passphrase provided to Transaction: expected a string but got a ${typeof networkPassphrase}`
+      );
+    }
+    this._networkPassphrase = networkPassphrase;
+    this._tx = tx;
+    this._signatures = signatures;
+    this._fee = fee;
+  }
+  /** The list of signatures for this transaction. */
+  get signatures() {
+    return this._signatures;
+  }
+  set signatures(_value) {
+    throw new Error("Transaction is immutable");
+  }
+  /**
+   * The underlying XDR transaction object.
+   *
+   * Returns a defensive copy so that external mutations cannot alter the
+   * transaction that will be signed or serialized.
+   *
+   * @throws if the internal transaction is not a recognized XDR type
+   */
+  get tx() {
+    const buf = this._tx.toXdr();
+    if (this._tx instanceof transaction/* Transaction */.Z) {
+      return transaction/* Transaction */.Z.fromXdr(buf);
+    }
+    if (this._tx instanceof transaction_v0/* TransactionV0 */.D) {
+      return transaction_v0/* TransactionV0 */.D.fromXdr(buf);
+    }
+    if (this._tx instanceof fee_bump_transaction/* FeeBumpTransaction */.P) {
+      return fee_bump_transaction/* FeeBumpTransaction */.P.fromXdr(buf);
+    }
+    throw new Error("Unknown transaction type");
+  }
+  set tx(_value) {
+    throw new Error("Transaction is immutable");
+  }
+  /** The total fee for this transaction, in stroops. */
+  get fee() {
+    return this._fee;
+  }
+  set fee(_value) {
+    throw new Error("Transaction is immutable");
+  }
+  /** The network passphrase for this transaction. */
+  get networkPassphrase() {
+    return this._networkPassphrase;
+  }
+  set networkPassphrase(_networkPassphrase) {
+    throw new Error("Transaction is immutable");
+  }
+  /**
+   * Signs the transaction with the given {@link Keypair}.
+   * @param keypairs - Keypairs of signers
+   */
+  sign(...keypairs) {
+    const txHash = this.hash();
+    keypairs.forEach((kp) => {
+      const sig = kp.signDecorated(txHash);
+      this.signatures.push(sig);
+    });
+  }
+  /**
+   * Signs a transaction with the given {@link Keypair}. Useful if someone sends
+   * you a transaction XDR for you to sign and return (see
+   * {@link addSignature} for more information).
+   *
+   * When you get a transaction XDR to sign....
+   * - Instantiate a `Transaction` object with the XDR
+   * - Use {@link Keypair} to generate a keypair object for your Stellar seed.
+   * - Run `getKeypairSignature` with that keypair
+   * - Send back the signature along with your publicKey (not your secret seed!)
+   *
+   * Example:
+   * ```javascript
+   * // `transactionXDR` is a string from the person generating the transaction
+   * const transaction = new Transaction(transactionXDR, networkPassphrase);
+   * const keypair = Keypair.fromSecret(myStellarSeed);
+   * return transaction.getKeypairSignature(keypair);
+   * ```
+   *
+   * Returns the base64-encoded signature string for the given keypair.
+   *
+   * @param keypair - Keypair of signer
+   */
+  getKeypairSignature(keypair) {
+    return (0,base64/* uint8ArrayToBase64 */.Y)(keypair.sign(this.hash()));
+  }
+  /**
+   * Add a signature to the transaction. Useful when a party wants to pre-sign
+   * a transaction but doesn't want to give access to their secret keys.
+   * This will also verify whether the signature is valid.
+   *
+   * Here's how you would use this feature to solicit multiple signatures.
+   * - Use `TransactionBuilder` to build a new transaction.
+   * - Make sure to set a long enough timeout on that transaction to give your
+   * signers enough time to sign!
+   * - Once you build the transaction, use `transaction.toXdr()` to get the
+   * base64-encoded XDR string.
+   * - _Warning!_ Once you've built this transaction, don't submit any other
+   * transactions onto your account! Doing so will invalidate this pre-compiled
+   * transaction!
+   * - Send this XDR string to your other parties. They can use the instructions
+   * for {@link getKeypairSignature} to sign the transaction.
+   * - They should send you back their `publicKey` and the `signature` string
+   * from {@link getKeypairSignature}, both of which you pass to
+   * this function.
+   *
+   * @param publicKey - the public key of the signer
+   * @param signature - the base64 value of the signature XDR
+   */
+  addSignature(publicKey = "", signature = "") {
+    if (!signature || typeof signature !== "string") {
+      throw new Error("Invalid signature");
+    }
+    if (!publicKey || typeof publicKey !== "string") {
+      throw new Error("Invalid publicKey");
+    }
+    let keypair;
+    let hint;
+    const signatureBytes = (0,base64/* base64ToUint8Array */.E)(signature);
+    try {
+      keypair = base_keypair/* Keypair */.A.fromPublicKey(publicKey);
+      hint = keypair.signatureHint();
+    } catch {
+      throw new Error("Invalid publicKey");
+    }
+    if (!keypair.verify(this.hash(), signatureBytes)) {
+      throw new Error("Invalid signature");
+    }
+    this.signatures.push(
+      new decorated_signature/* DecoratedSignature */.O({
+        hint,
+        signature: signatureBytes
+      })
+    );
+  }
+  /**
+   * Add a decorated signature directly to the transaction envelope.
+   *
+   * @param signature - raw signature to add
+   *
+   * @see Keypair.signDecorated
+   * @see Keypair.signPayloadDecorated
+   */
+  addDecoratedSignature(signature) {
+    this.signatures.push(signature);
+  }
+  /**
+   * Add `hashX` signer preimage as signature.
+   * @param preimage - preimage of hash used as signer
+   */
+  signHashX(preimage) {
+    if (typeof preimage === "string") {
+      preimage = (0,uint8array_extras/* hexToUint8Array */.AS)(preimage);
+    }
+    if (preimage.length > 64) {
+      throw new Error("preimage cannot be longer than 64 bytes");
+    }
+    const signature = preimage;
+    const hashX = (0,hashing/* hash */.t)(preimage);
+    const hint = hashX.subarray(hashX.length - 4);
+    this.signatures.push(new decorated_signature/* DecoratedSignature */.O({ hint, signature }));
+  }
+  /**
+   * Returns a hash for this transaction, suitable for signing.
+   */
+  hash() {
+    return (0,hashing/* hash */.t)(this.signatureBase());
+  }
+  /** Returns the signature base for this transaction, to be overridden by subclasses. */
+  signatureBase() {
+    throw new Error("Implement in subclass");
+  }
+  /** Returns the XDR transaction envelope, to be overridden by subclasses. */
+  toEnvelope() {
+    throw new Error("Implement in subclass");
+  }
+  /**
+   * Returns the transaction envelope as a base64-encoded XDR string.
+   */
+  toXdr() {
+    return this.toEnvelope().toXdr("base64");
+  }
+  /**
+   * @deprecated Use {@link toXdr} instead.
+   * Deprecated in version v17.0.0
+   */
+  toXDR() {
+    return this.toXdr();
+  }
+}
+
+
+//# sourceMappingURL=transaction_base.js.map
+
+;// CONCATENATED MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/util.js
+function expectUnionVariant(value, type) {
+  if (value.type !== type) {
+    throw new TypeError(
+      `Expected XDR variant '${type}', got '${value.type}' (${value.constructor.name})`
+    );
+  }
+  return value;
+}
+function isUnionVariant(value, type) {
+  return value.type === type;
+}
+
+
+//# sourceMappingURL=util.js.map
+
+// EXTERNAL MODULE: ./node_modules/@stellar/js-xdr/dist/js-xdr.mjs
+var js_xdr = __nccwpck_require__(5133);
+// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/values/xdr-value.js + 2 modules
+var xdr_value = __nccwpck_require__(7690);
+// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/generated/envelope-type.js
+var envelope_type = __nccwpck_require__(9553);
+;// CONCATENATED MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/generated/transaction-signature-payload-tagged-transaction.js
+
+
+
+
+
+
+class TransactionSignaturePayloadTaggedTransactionBase extends xdr_value/* XdrValue */.SD {
+  constructor() {
+    super();
+    if (new.target === TransactionSignaturePayloadTaggedTransactionBase) {
+      throw new TypeError(
+        "new xdr.TransactionSignaturePayloadTaggedTransaction(...) is not supported: XDR unions are built from per-variant factories. Call xdr.TransactionSignaturePayloadTaggedTransaction.envelopeTypeTx(...) (or another arm factory) instead."
+      );
+    }
+  }
+  static schema = (0,js_xdr/* union */.KC)("TransactionSignaturePayloadTaggedTransaction", {
+    switchOn: envelope_type/* EnvelopeType */.v.schema,
+    cases: [
+      (0,js_xdr/* case */.DH)("envelopeTypeTx", 2, (0,js_xdr/* field */.ZZ)("tx", transaction/* Transaction */.Z.schema)),
+      (0,js_xdr/* case */.DH)(
+        "envelopeTypeTxFeeBump",
+        5,
+        (0,js_xdr/* field */.ZZ)("feeBump", fee_bump_transaction/* FeeBumpTransaction */.P.schema)
+      )
+    ]
+  });
+  static envelopeTypeTx(tx) {
+    return new TransactionSignaturePayloadTaggedTransactionTx(tx);
+  }
+  static envelopeTypeTxFeeBump(feeBump) {
+    return new TransactionSignaturePayloadTaggedTransactionTxFeeBump(feeBump);
+  }
+  static fromXdrObject(wire) {
+    switch (wire.type) {
+      case 2:
+        return new TransactionSignaturePayloadTaggedTransactionTx(
+          transaction/* Transaction */.Z.fromXdrObject(wire.tx)
+        );
+      case 5:
+        return new TransactionSignaturePayloadTaggedTransactionTxFeeBump(
+          fee_bump_transaction/* FeeBumpTransaction */.P.fromXdrObject(wire.feeBump)
+        );
+    }
+    throw new js_xdr/* XdrError */.zj(
+      `TransactionSignaturePayloadTaggedTransaction: unknown type ${wire.type}`
+    );
+  }
+  /**
+   * Type guard narrowing an unknown value to a concrete TransactionSignaturePayloadTaggedTransaction variant.
+   * Use this instead of `instanceof TransactionSignaturePayloadTaggedTransaction`: the exported `TransactionSignaturePayloadTaggedTransaction` value
+   * is the abstract base, so `instanceof` narrows to the base (not the
+   * variant union) and forces a cast. `TransactionSignaturePayloadTaggedTransaction.is(x)` narrows to the union.
+   */
+  static is(value) {
+    return value instanceof TransactionSignaturePayloadTaggedTransactionBase;
+  }
+}
+class TransactionSignaturePayloadTaggedTransactionTx extends TransactionSignaturePayloadTaggedTransactionBase {
+  type = "envelopeTypeTx";
+  tx;
+  constructor(tx) {
+    super();
+    this.tx = tx;
+  }
+  get value() {
+    return this.tx;
+  }
+  toXdrObject() {
+    return { type: 2, tx: this.tx.toXdrObject() };
+  }
+}
+class TransactionSignaturePayloadTaggedTransactionTxFeeBump extends TransactionSignaturePayloadTaggedTransactionBase {
+  type = "envelopeTypeTxFeeBump";
+  feeBump;
+  constructor(feeBump) {
+    super();
+    this.feeBump = feeBump;
+  }
+  get value() {
+    return this.feeBump;
+  }
+  toXdrObject() {
+    return { type: 5, feeBump: this.feeBump.toXdrObject() };
+  }
+}
+const TransactionSignaturePayloadTaggedTransaction = TransactionSignaturePayloadTaggedTransactionBase;
+
+
+//# sourceMappingURL=transaction-signature-payload-tagged-transaction.js.map
+
+;// CONCATENATED MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/generated/transaction-signature-payload.js
+
+
+
+
+
+class TransactionSignaturePayload extends xdr_value/* XdrValue */.SD {
+  networkId;
+  taggedTransaction;
+  static schema = (0,js_xdr/* struct */.w3)(
+    "TransactionSignaturePayload",
+    {
+      networkId: hash/* Hash */.V.schema,
+      taggedTransaction: TransactionSignaturePayloadTaggedTransaction.schema
+    }
+  );
+  constructor(input) {
+    super();
+    this.networkId = input.networkId instanceof hash/* Hash */.V ? input.networkId : new hash/* Hash */.V(input.networkId);
+    this.taggedTransaction = input.taggedTransaction;
+  }
+  toXdrObject() {
+    return {
+      networkId: this.networkId.toXdrObject(),
+      taggedTransaction: this.taggedTransaction.toXdrObject()
+    };
+  }
+  static fromXdrObject(wire) {
+    return new TransactionSignaturePayload({
+      networkId: hash/* Hash */.V.fromXdrObject(wire.networkId),
+      taggedTransaction: TransactionSignaturePayloadTaggedTransaction.fromXdrObject(
+        wire.taggedTransaction
+      )
+    });
+  }
+}
+
+
+//# sourceMappingURL=transaction-signature-payload.js.map
+
+// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/generated/transaction-v1-envelope.js
+var transaction_v1_envelope = __nccwpck_require__(2431);
+// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/generated/transaction-v0-envelope.js
+var transaction_v0_envelope = __nccwpck_require__(1618);
+// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/generated/hash-id-preimage-operation-id.js
+var hash_id_preimage_operation_id = __nccwpck_require__(5717);
+// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/generated/hash-id-preimage.js + 1 modules
+var hash_id_preimage = __nccwpck_require__(9976);
+// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/generated/public-key.js + 1 modules
+var public_key = __nccwpck_require__(2959);
+// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/generated/claimable-balance-id.js
+var claimable_balance_id = __nccwpck_require__(777);
+;// CONCATENATED MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/transaction.js
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+class Transaction extends TransactionBase {
+  _envelopeType;
+  _source = "";
+  _memo;
+  _sequence;
+  _operations;
+  _timeBounds;
+  _ledgerBounds;
+  _minAccountSequence;
+  _minAccountSequenceAge;
+  _minAccountSequenceLedgerGap;
+  _extraSigners;
+  /**
+   * @param envelope - transaction envelope object or base64 encoded string
+   * @param networkPassphrase - passphrase of the target stellar network
+   *     (e.g. "Public Global Stellar Network ; September 2015")
+   */
+  constructor(envelope, networkPassphrase) {
+    const own = ownEnvelope(
+      envelope,
+      (value) => isUnionVariant(value, "envelopeTypeTxV0") || isUnionVariant(value, "envelopeTypeTx"),
+      "envelopeTypeTxV0 or envelopeTypeTx"
+    );
+    const envelopeType = own.type;
+    const txEnvelope = own.value;
+    const tx = txEnvelope.tx;
+    const fee = tx.fee.toString();
+    const signatures = (txEnvelope.signatures || []).slice();
+    super(tx, signatures, fee, networkPassphrase);
+    this._envelopeType = envelopeType;
+    this._memo = tx.memo;
+    this._sequence = tx.seqNum.toString();
+    switch (this._envelopeType) {
+      case "envelopeTypeTxV0":
+        this._source = strkey/* StrKey */.L8.encodeEd25519PublicKey(
+          tx.sourceAccountEd25519.toBytes()
+        );
+        break;
+      default:
+        this._source = (0,decode_encode_muxed_account/* encodeMuxedAccountToAddress */.aQ)(
+          tx.sourceAccount
+        );
+        break;
+    }
+    let condV2 = null;
+    let timeBounds = null;
+    switch (this._envelopeType) {
+      case "envelopeTypeTxV0":
+        timeBounds = tx.timeBounds;
+        break;
+      case "envelopeTypeTx": {
+        const cond = tx.cond;
+        switch (cond.type) {
+          case "precondTime":
+            timeBounds = cond.value;
+            break;
+          case "precondV2":
+            condV2 = cond.value;
+            timeBounds = condV2.timeBounds;
+            break;
+        }
+        break;
+      }
+    }
+    if (timeBounds) {
+      this._timeBounds = {
+        minTime: timeBounds.minTime.toString(),
+        maxTime: timeBounds.maxTime.toString()
+      };
+    }
+    if (condV2) {
+      const ledgerBounds = condV2.ledgerBounds;
+      if (ledgerBounds) {
+        this._ledgerBounds = {
+          minLedger: ledgerBounds.minLedger,
+          maxLedger: ledgerBounds.maxLedger
+        };
+      }
+      const minSeq = condV2.minSeqNum;
+      if (minSeq) {
+        this._minAccountSequence = minSeq.toString();
+      }
+      this._minAccountSequenceAge = condV2.minSeqAge;
+      this._minAccountSequenceLedgerGap = condV2.minSeqLedgerGap;
+      this._extraSigners = condV2.extraSigners;
+    }
+    const operations = tx.operations || [];
+    this._operations = operations.map(
+      (op) => base_operation/* Operation */.I.fromXdrObject(op)
+    );
+  }
+  /**
+   * The time bounds for this transaction, with `minTime` and `maxTime` as
+   * 64-bit unix timestamps (strings).
+   */
+  get timeBounds() {
+    return this._timeBounds;
+  }
+  set timeBounds(_value) {
+    throw new Error("Transaction is immutable");
+  }
+  /**
+   * The ledger bounds for this transaction, with `minLedger` (uint32) and
+   * `maxLedger` (uint32, or 0 for no upper bound).
+   */
+  get ledgerBounds() {
+    return this._ledgerBounds;
+  }
+  set ledgerBounds(_value) {
+    throw new Error("Transaction is immutable");
+  }
+  /** The minimum account sequence (64-bit, as a string). */
+  get minAccountSequence() {
+    return this._minAccountSequence;
+  }
+  set minAccountSequence(_value) {
+    throw new Error("Transaction is immutable");
+  }
+  /** The minimum account sequence age (64-bit number of seconds). */
+  get minAccountSequenceAge() {
+    return this._minAccountSequenceAge;
+  }
+  set minAccountSequenceAge(_value) {
+    throw new Error("Transaction is immutable");
+  }
+  /** The minimum account sequence ledger gap (32-bit number of ledgers). */
+  get minAccountSequenceLedgerGap() {
+    return this._minAccountSequenceLedgerGap;
+  }
+  set minAccountSequenceLedgerGap(_value) {
+    throw new Error("Transaction is immutable");
+  }
+  /**
+   * Array of extra signers as XDR objects; use {@link SignerKey.encodeSignerKey}
+   * to convert to StrKey strings.
+   */
+  get extraSigners() {
+    return this._extraSigners;
+  }
+  set extraSigners(_value) {
+    throw new Error("Transaction is immutable");
+  }
+  /** The sequence number for this transaction. */
+  get sequence() {
+    return this._sequence;
+  }
+  set sequence(_value) {
+    throw new Error("Transaction is immutable");
+  }
+  /** The source account for this transaction. */
+  get source() {
+    return this._source;
+  }
+  set source(_value) {
+    throw new Error("Transaction is immutable");
+  }
+  /** The list of operations in this transaction. */
+  get operations() {
+    return this._operations;
+  }
+  set operations(_value) {
+    throw new Error("Transaction is immutable");
+  }
+  /** The memo attached to this transaction. */
+  get memo() {
+    return Memo.fromXdrObject(this._memo);
+  }
+  set memo(_value) {
+    throw new Error("Transaction is immutable");
+  }
+  /**
+   * Returns the "signature base" of this transaction, which is the value
+   * that, when hashed, should be signed to create a signature that
+   * validators on the Stellar Network will accept.
+   *
+   * It is composed of a 4 prefix bytes followed by the xdr-encoded form
+   * of this transaction.
+   */
+  signatureBase() {
+    let tx = this.tx;
+    if (this._envelopeType === "envelopeTypeTxV0") {
+      tx = transaction/* Transaction */.Z.fromXdr(
+        (0,uint8array_extras/* concatUint8Arrays */.VE)([
+          // TransactionV0 is a transaction with the AccountID discriminant
+          // stripped off, we need to put it back to build a valid transaction
+          // which we can use to build a TransactionSignaturePayloadTaggedTransaction
+          new Uint8Array(4),
+          // AccountID discriminant: publicKeyTypeEd25519 = 0
+          tx.toXdr()
+        ])
+      );
+    }
+    const taggedTransaction = TransactionSignaturePayloadTaggedTransaction.envelopeTypeTx(
+      tx
+    );
+    const txSignature = new TransactionSignaturePayload({
+      networkId: hash/* Hash */.V.fromXdr((0,hashing/* hash */.t)(this.networkPassphrase)),
+      taggedTransaction
+    });
+    return txSignature.toXdr();
+  }
+  /**
+   * To envelope returns a xdr.TransactionEnvelope which can be submitted to the network.
+   */
+  toEnvelope() {
+    const rawTx = this.tx.toXdr();
+    const signatures = this.signatures.slice();
+    let envelope;
+    switch (this._envelopeType) {
+      case "envelopeTypeTxV0":
+        envelope = transaction_envelope/* TransactionEnvelope */.BB.envelopeTypeTxV0(
+          new transaction_v0_envelope/* TransactionV0Envelope */.$({
+            tx: transaction_v0/* TransactionV0 */.D.fromXdr(rawTx),
+            // make a copy of tx
+            signatures
+          })
+        );
+        break;
+      case "envelopeTypeTx":
+        envelope = transaction_envelope/* TransactionEnvelope */.BB.envelopeTypeTx(
+          new transaction_v1_envelope/* TransactionV1Envelope */.Q({
+            tx: transaction/* Transaction */.Z.fromXdr(rawTx),
+            // make a copy of tx
+            signatures
+          })
+        );
+        break;
+      default:
+        throw new Error(
+          `Invalid TransactionEnvelope: expected an envelopeTypeTxV0 or envelopeTypeTx but received an ${this._envelopeType}.`
+        );
+    }
+    return envelope;
+  }
+  /**
+   * Calculate the claimable balance ID for an operation within the transaction.
+   *
+   * @param opIndex - the index of the CreateClaimableBalance op
+   *
+   * @throws for invalid `opIndex` value, if op at `opIndex` is not
+   *    `CreateClaimableBalance`, or for general XDR un/marshalling failures
+   *
+   * @see https://github.com/stellar/go/blob/d712346e61e288d450b0c08038c158f8848cc3e4/txnbuild/transaction.go#L392-L435
+   *
+   */
+  getClaimableBalanceId(opIndex) {
+    if (!Number.isInteger(opIndex) || opIndex < 0 || opIndex >= this.operations.length) {
+      throw new RangeError("invalid operation index");
+    }
+    const op = this.operations[opIndex];
+    if (op === void 0) {
+      throw new RangeError("invalid operation index");
+    }
+    try {
+      base_operation/* Operation */.I.createClaimableBalance(
+        op
+      );
+    } catch (err) {
+      throw new TypeError(
+        `expected createClaimableBalance, got ${op.type}: ${String(err)}`
+      );
+    }
+    const account = strkey/* StrKey */.L8.decodeEd25519PublicKey(
+      (0,decode_encode_muxed_account/* extractBaseAddress */.Rm)(this.source)
+    );
+    const operationId = hash_id_preimage/* HashIdPreimage */.co.envelopeTypeOpId(
+      new hash_id_preimage_operation_id/* HashIdPreimageOperationId */.Y({
+        sourceAccount: public_key/* PublicKey */.J.publicKeyTypeEd25519(account),
+        seqNum: xdr/* Int64 */.CGN.fromString(this.sequence),
+        opNum: opIndex
+      })
+    );
+    const opIdHash = (0,hashing/* hash */.t)(operationId.toXdr("raw"));
+    const balanceId = claimable_balance_id/* ClaimableBalanceId */._.claimableBalanceIdTypeV0(
+      new hash/* Hash */.V(opIdHash)
+    );
+    return balanceId.toXdr("hex");
+  }
+}
+
+
+//# sourceMappingURL=transaction.js.map
+
+// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/generated/fee-bump-transaction-envelope.js
+var fee_bump_transaction_envelope = __nccwpck_require__(7815);
+;// CONCATENATED MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/fee_bump_transaction.js
+
+
+
+
+
+
+
+
+
+
+
+
+
+class FeeBumpTransaction extends TransactionBase {
+  _feeSource;
+  _innerTransaction;
+  /**
+   * @param envelope - transaction envelope object or base64 encoded string.
+   * @param networkPassphrase - passphrase of the target Stellar network
+   *     (e.g. "Public Global Stellar Network ; September 2015").
+   */
+  constructor(envelope, networkPassphrase) {
+    const own = ownEnvelope(
+      envelope,
+      (value) => isUnionVariant(value, "envelopeTypeTxFeeBump"),
+      "envelopeTypeTxFeeBump"
+    );
+    const txEnvelope = own.value;
+    const tx = txEnvelope.tx;
+    const fee = tx.fee.toString();
+    const signatures = (txEnvelope.signatures || []).slice();
+    super(tx, signatures, fee, networkPassphrase);
+    const innerTxEnvelope = transaction_envelope/* TransactionEnvelope */.BB.envelopeTypeTx(
+      tx.innerTx.value
+    );
+    this._feeSource = (0,decode_encode_muxed_account/* encodeMuxedAccountToAddress */.aQ)(this.tx.feeSource);
+    this._innerTransaction = new Transaction(
+      markSdkOwned(innerTxEnvelope),
+      networkPassphrase
+    );
+  }
+  /**
+   * The inner transaction that this fee bump wraps.
+   */
+  get innerTransaction() {
+    return this._innerTransaction;
+  }
+  /**
+   * The operations from the inner transaction.
+   */
+  get operations() {
+    return this._innerTransaction.operations;
+  }
+  /**
+   * The account paying the fee for this transaction.
+   */
+  get feeSource() {
+    return this._feeSource;
+  }
+  /**
+   * Returns the "signature base" of this transaction, which is the value
+   * that, when hashed, should be signed to create a signature that
+   * validators on the Stellar Network will accept.
+   *
+   * It is composed of a 4 prefix bytes followed by the xdr-encoded form
+   * of this transaction.
+   */
+  signatureBase() {
+    const taggedTransaction = TransactionSignaturePayloadTaggedTransaction.envelopeTypeTxFeeBump(
+      this.tx
+    );
+    const txSignature = new TransactionSignaturePayload({
+      networkId: hash/* Hash */.V.fromXdr((0,hashing/* hash */.t)(this.networkPassphrase)),
+      taggedTransaction
+    });
+    return txSignature.toXdr();
+  }
+  /**
+   * To envelope returns a xdr.TransactionEnvelope which can be submitted to the network.
+   */
+  toEnvelope() {
+    const envelope = new fee_bump_transaction_envelope/* FeeBumpTransactionEnvelope */.d({
+      tx: fee_bump_transaction/* FeeBumpTransaction */.P.fromXdr(this.tx.toXdr()),
+      // make a copy of the tx
+      signatures: this.signatures.slice()
+      // make a copy of the signatures
+    });
+    return transaction_envelope/* TransactionEnvelope */.BB.envelopeTypeTxFeeBump(envelope);
+  }
+}
+
+
+//# sourceMappingURL=fee_bump_transaction.js.map
+
 // EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/sorobandata_builder.js
 var sorobandata_builder = __nccwpck_require__(7229);
 // EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/generated/signer-key.js + 1 modules
@@ -48616,16 +48720,10 @@ class SignerKey {
 
 //# sourceMappingURL=signerkey.js.map
 
-// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/memo.js
-var memo = __nccwpck_require__(5434);
 // EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/scval.js + 1 modules
 var scval = __nccwpck_require__(6519);
-// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/operation.js + 36 modules
-var base_operation = __nccwpck_require__(1843);
 // EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/address.js
 var address = __nccwpck_require__(9263);
-// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/keypair.js + 2 modules
-var keypair = __nccwpck_require__(8477);
 // EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/generated/soroban-authorization-entry.js
 var soroban_authorization_entry = __nccwpck_require__(2813);
 // EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/generated/soroban-authorized-invocation.js
@@ -48670,18 +48768,8 @@ var soroban_transaction_data = __nccwpck_require__(9434);
 var soroban_resources = __nccwpck_require__(6224);
 // EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/generated/soroban-transaction-data-ext.js + 1 modules
 var soroban_transaction_data_ext = __nccwpck_require__(2360);
-// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/generated/transaction.js
-var generated_transaction = __nccwpck_require__(9598);
-// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/generated/transaction-envelope.js
-var transaction_envelope = __nccwpck_require__(9675);
-// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/generated/transaction-v1-envelope.js
-var transaction_v1_envelope = __nccwpck_require__(2431);
 // EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/generated/muxed-account.js + 1 modules
 var muxed_account = __nccwpck_require__(146);
-// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/generated/fee-bump-transaction.js
-var generated_fee_bump_transaction = __nccwpck_require__(1570);
-// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/generated/fee-bump-transaction-envelope.js
-var fee_bump_transaction_envelope = __nccwpck_require__(7815);
 ;// CONCATENATED MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/transaction_builder.js
 
 
@@ -48807,7 +48895,7 @@ class TransactionBuilder {
     this.minAccountSequenceAge = opts.minAccountSequenceAge !== void 0 ? opts.minAccountSequenceAge : null;
     this.minAccountSequenceLedgerGap = opts.minAccountSequenceLedgerGap !== void 0 ? opts.minAccountSequenceLedgerGap : null;
     this.extraSigners = opts.extraSigners ? [...opts.extraSigners] : null;
-    this.memo = opts.memo || memo/* Memo */.lD.none();
+    this.memo = opts.memo || Memo.none();
     this.networkPassphrase = opts.networkPassphrase || null;
     this.sorobanData = opts.sorobanData ? new sorobandata_builder/* SorobanDataBuilder */.W(opts.sorobanData).build() : null;
   }
@@ -48837,7 +48925,7 @@ class TransactionBuilder {
    * @throws If the transaction's `resourceFee` is below 0 or above 2^50.
    */
   static cloneFrom(tx, opts = {}) {
-    if (!(tx instanceof transaction/* Transaction */.Z)) {
+    if (!(tx instanceof Transaction)) {
       throw new TypeError(`expected a 'Transaction', got: ${String(tx)}`);
     }
     const sequenceNum = (BigInt(tx.sequence) - 1n).toString();
@@ -49313,7 +49401,7 @@ class TransactionBuilder {
         footprint.readOnly.push(
           ledger_key/* LedgerKey */.DU.account(
             new ledger_key_account/* LedgerKeyAccount */.e({
-              accountId: keypair/* Keypair */.A.fromPublicKey(assetIssuer).xdrPublicKey()
+              accountId: base_keypair/* Keypair */.A.fromPublicKey(assetIssuer).xdrPublicKey()
             })
           )
         );
@@ -49322,7 +49410,7 @@ class TransactionBuilder {
       footprint.readWrite.push(
         ledger_key/* LedgerKey */.DU.account(
           new ledger_key_account/* LedgerKeyAccount */.e({
-            accountId: keypair/* Keypair */.A.fromPublicKey(
+            accountId: base_keypair/* Keypair */.A.fromPublicKey(
               destinationBaseAddress
             ).xdrPublicKey()
           })
@@ -49332,7 +49420,7 @@ class TransactionBuilder {
       footprint.readWrite.push(
         ledger_key/* LedgerKey */.DU.trustline(
           new ledger_key_trust_line/* LedgerKeyTrustLine */.v({
-            accountId: keypair/* Keypair */.A.fromPublicKey(
+            accountId: base_keypair/* Keypair */.A.fromPublicKey(
               destinationBaseAddress
             ).xdrPublicKey(),
             asset: asset.toTrustLineXdrObject()
@@ -49344,7 +49432,7 @@ class TransactionBuilder {
       footprint.readWrite.push(
         ledger_key/* LedgerKey */.DU.account(
           new ledger_key_account/* LedgerKeyAccount */.e({
-            accountId: keypair/* Keypair */.A.fromPublicKey(source).xdrPublicKey()
+            accountId: base_keypair/* Keypair */.A.fromPublicKey(source).xdrPublicKey()
           })
         )
       );
@@ -49352,7 +49440,7 @@ class TransactionBuilder {
       footprint.readWrite.push(
         ledger_key/* LedgerKey */.DU.trustline(
           new ledger_key_trust_line/* LedgerKeyTrustLine */.v({
-            accountId: keypair/* Keypair */.A.fromPublicKey(source).xdrPublicKey(),
+            accountId: base_keypair/* Keypair */.A.fromPublicKey(source).xdrPublicKey(),
             asset: asset.toTrustLineXdrObject()
           })
         )
@@ -49491,7 +49579,7 @@ class TransactionBuilder {
     } else {
       attrs.ext = transaction_ext/* TransactionExt */.wU.v0();
     }
-    const xtx = new generated_transaction/* Transaction */.Z({
+    const xtx = new transaction/* Transaction */.Z({
       ...attrs,
       operations: this.operations
     });
@@ -49501,7 +49589,7 @@ class TransactionBuilder {
     if (this.networkPassphrase === null) {
       throw new Error("networkPassphrase must be set to build a transaction");
     }
-    const tx = new transaction/* Transaction */.Z(txEnvelope, this.networkPassphrase);
+    const tx = new Transaction(txEnvelope, this.networkPassphrase);
     this.source.incrementSequenceNumber();
     return tx;
   }
@@ -49572,7 +49660,7 @@ class TransactionBuilder {
       if (v0TimeBounds === null) {
         throw new Error("Inner transaction must have time bounds");
       }
-      const v1Tx = new generated_transaction/* Transaction */.Z({
+      const v1Tx = new transaction/* Transaction */.Z({
         sourceAccount: muxed_account/* MuxedAccount */.HW.keyTypeEd25519(
           v0Tx.sourceAccountEd25519
         ),
@@ -49596,7 +49684,7 @@ class TransactionBuilder {
     } else {
       feeSourceAccount = feeSource.xdrMuxedAccount();
     }
-    const tx = new generated_fee_bump_transaction/* FeeBumpTransaction */.P({
+    const tx = new fee_bump_transaction/* FeeBumpTransaction */.P({
       feeSource: feeSourceAccount,
       fee: xdr/* Int64 */.CGN.fromString(
         base.times(innerOps + 1).plus(resourceFee).toString()
@@ -49611,7 +49699,7 @@ class TransactionBuilder {
       signatures: []
     });
     const envelope = transaction_envelope/* TransactionEnvelope */.BB.envelopeTypeTxFeeBump(feeBumpTxEnvelope);
-    return new fee_bump_transaction/* FeeBumpTransaction */.P(envelope, networkPassphrase);
+    return new FeeBumpTransaction(envelope, networkPassphrase);
   }
   /**
    * Build a {@link Transaction} or {@link FeeBumpTransaction} from an
@@ -49625,12 +49713,12 @@ class TransactionBuilder {
    */
   static fromXdr(envelope, networkPassphrase) {
     if (typeof envelope === "string") {
-      envelope = (0,transaction_base/* markSdkOwned */.H9)(transaction_envelope/* TransactionEnvelope */.BB.fromXdr(envelope, "base64"));
+      envelope = markSdkOwned(transaction_envelope/* TransactionEnvelope */.BB.fromXdr(envelope, "base64"));
     }
     if (envelope.type === "envelopeTypeTxFeeBump") {
-      return new fee_bump_transaction/* FeeBumpTransaction */.P(envelope, networkPassphrase);
+      return new FeeBumpTransaction(envelope, networkPassphrase);
     }
-    return new transaction/* Transaction */.Z(envelope, networkPassphrase);
+    return new Transaction(envelope, networkPassphrase);
   }
   /**
    * @deprecated Use {@link TransactionBuilder.fromXdr} instead.
@@ -67428,7 +67516,7 @@ class RpcServer {
 /* harmony export */   X: () => (/* binding */ assembleTransaction)
 /* harmony export */ });
 /* harmony import */ var _base_operation_js__WEBPACK_IMPORTED_MODULE_3__ = __nccwpck_require__(1843);
-/* harmony import */ var _base_transaction_builder_js__WEBPACK_IMPORTED_MODULE_2__ = __nccwpck_require__(2931);
+/* harmony import */ var _base_transaction_builder_js__WEBPACK_IMPORTED_MODULE_2__ = __nccwpck_require__(1738);
 /* harmony import */ var _api_js__WEBPACK_IMPORTED_MODULE_1__ = __nccwpck_require__(2361);
 /* harmony import */ var _parsers_js__WEBPACK_IMPORTED_MODULE_0__ = __nccwpck_require__(9350);
 
@@ -83400,163 +83488,6 @@ const TransactionMeta = TransactionMetaBase;
 
 /***/ }),
 
-/***/ 1478:
-/***/ ((__unused_webpack___webpack_module__, __webpack_exports__, __nccwpck_require__) => {
-
-/* harmony export */ __nccwpck_require__.d(__webpack_exports__, {
-/* harmony export */   JO: () => (/* binding */ TransactionSignaturePayloadTaggedTransaction)
-/* harmony export */ });
-/* unused harmony exports TransactionSignaturePayloadTaggedTransactionTx, TransactionSignaturePayloadTaggedTransactionTxFeeBump */
-/* harmony import */ var _stellar_js_xdr__WEBPACK_IMPORTED_MODULE_1__ = __nccwpck_require__(5133);
-/* harmony import */ var _values_xdr_value_js__WEBPACK_IMPORTED_MODULE_0__ = __nccwpck_require__(7690);
-/* harmony import */ var _envelope_type_js__WEBPACK_IMPORTED_MODULE_2__ = __nccwpck_require__(9553);
-/* harmony import */ var _transaction_js__WEBPACK_IMPORTED_MODULE_3__ = __nccwpck_require__(9598);
-/* harmony import */ var _fee_bump_transaction_js__WEBPACK_IMPORTED_MODULE_4__ = __nccwpck_require__(1570);
-
-
-
-
-
-
-class TransactionSignaturePayloadTaggedTransactionBase extends _values_xdr_value_js__WEBPACK_IMPORTED_MODULE_0__/* .XdrValue */ .SD {
-  constructor() {
-    super();
-    if (new.target === TransactionSignaturePayloadTaggedTransactionBase) {
-      throw new TypeError(
-        "new xdr.TransactionSignaturePayloadTaggedTransaction(...) is not supported: XDR unions are built from per-variant factories. Call xdr.TransactionSignaturePayloadTaggedTransaction.envelopeTypeTx(...) (or another arm factory) instead."
-      );
-    }
-  }
-  static schema = (0,_stellar_js_xdr__WEBPACK_IMPORTED_MODULE_1__/* .union */ .KC)("TransactionSignaturePayloadTaggedTransaction", {
-    switchOn: _envelope_type_js__WEBPACK_IMPORTED_MODULE_2__/* .EnvelopeType */ .v.schema,
-    cases: [
-      (0,_stellar_js_xdr__WEBPACK_IMPORTED_MODULE_1__/* ["case"] */ .DH)("envelopeTypeTx", 2, (0,_stellar_js_xdr__WEBPACK_IMPORTED_MODULE_1__/* .field */ .ZZ)("tx", _transaction_js__WEBPACK_IMPORTED_MODULE_3__/* .Transaction */ .Z.schema)),
-      (0,_stellar_js_xdr__WEBPACK_IMPORTED_MODULE_1__/* ["case"] */ .DH)(
-        "envelopeTypeTxFeeBump",
-        5,
-        (0,_stellar_js_xdr__WEBPACK_IMPORTED_MODULE_1__/* .field */ .ZZ)("feeBump", _fee_bump_transaction_js__WEBPACK_IMPORTED_MODULE_4__/* .FeeBumpTransaction */ .P.schema)
-      )
-    ]
-  });
-  static envelopeTypeTx(tx) {
-    return new TransactionSignaturePayloadTaggedTransactionTx(tx);
-  }
-  static envelopeTypeTxFeeBump(feeBump) {
-    return new TransactionSignaturePayloadTaggedTransactionTxFeeBump(feeBump);
-  }
-  static fromXdrObject(wire) {
-    switch (wire.type) {
-      case 2:
-        return new TransactionSignaturePayloadTaggedTransactionTx(
-          _transaction_js__WEBPACK_IMPORTED_MODULE_3__/* .Transaction */ .Z.fromXdrObject(wire.tx)
-        );
-      case 5:
-        return new TransactionSignaturePayloadTaggedTransactionTxFeeBump(
-          _fee_bump_transaction_js__WEBPACK_IMPORTED_MODULE_4__/* .FeeBumpTransaction */ .P.fromXdrObject(wire.feeBump)
-        );
-    }
-    throw new _stellar_js_xdr__WEBPACK_IMPORTED_MODULE_1__/* .XdrError */ .zj(
-      `TransactionSignaturePayloadTaggedTransaction: unknown type ${wire.type}`
-    );
-  }
-  /**
-   * Type guard narrowing an unknown value to a concrete TransactionSignaturePayloadTaggedTransaction variant.
-   * Use this instead of `instanceof TransactionSignaturePayloadTaggedTransaction`: the exported `TransactionSignaturePayloadTaggedTransaction` value
-   * is the abstract base, so `instanceof` narrows to the base (not the
-   * variant union) and forces a cast. `TransactionSignaturePayloadTaggedTransaction.is(x)` narrows to the union.
-   */
-  static is(value) {
-    return value instanceof TransactionSignaturePayloadTaggedTransactionBase;
-  }
-}
-class TransactionSignaturePayloadTaggedTransactionTx extends TransactionSignaturePayloadTaggedTransactionBase {
-  type = "envelopeTypeTx";
-  tx;
-  constructor(tx) {
-    super();
-    this.tx = tx;
-  }
-  get value() {
-    return this.tx;
-  }
-  toXdrObject() {
-    return { type: 2, tx: this.tx.toXdrObject() };
-  }
-}
-class TransactionSignaturePayloadTaggedTransactionTxFeeBump extends TransactionSignaturePayloadTaggedTransactionBase {
-  type = "envelopeTypeTxFeeBump";
-  feeBump;
-  constructor(feeBump) {
-    super();
-    this.feeBump = feeBump;
-  }
-  get value() {
-    return this.feeBump;
-  }
-  toXdrObject() {
-    return { type: 5, feeBump: this.feeBump.toXdrObject() };
-  }
-}
-const TransactionSignaturePayloadTaggedTransaction = TransactionSignaturePayloadTaggedTransactionBase;
-
-
-//# sourceMappingURL=transaction-signature-payload-tagged-transaction.js.map
-
-
-/***/ }),
-
-/***/ 313:
-/***/ ((__unused_webpack___webpack_module__, __webpack_exports__, __nccwpck_require__) => {
-
-/* harmony export */ __nccwpck_require__.d(__webpack_exports__, {
-/* harmony export */   Z: () => (/* binding */ TransactionSignaturePayload)
-/* harmony export */ });
-/* harmony import */ var _stellar_js_xdr__WEBPACK_IMPORTED_MODULE_1__ = __nccwpck_require__(5133);
-/* harmony import */ var _values_xdr_value_js__WEBPACK_IMPORTED_MODULE_0__ = __nccwpck_require__(7690);
-/* harmony import */ var _hash_js__WEBPACK_IMPORTED_MODULE_2__ = __nccwpck_require__(4448);
-/* harmony import */ var _transaction_signature_payload_tagged_transaction_js__WEBPACK_IMPORTED_MODULE_3__ = __nccwpck_require__(1478);
-
-
-
-
-
-class TransactionSignaturePayload extends _values_xdr_value_js__WEBPACK_IMPORTED_MODULE_0__/* .XdrValue */ .SD {
-  networkId;
-  taggedTransaction;
-  static schema = (0,_stellar_js_xdr__WEBPACK_IMPORTED_MODULE_1__/* .struct */ .w3)(
-    "TransactionSignaturePayload",
-    {
-      networkId: _hash_js__WEBPACK_IMPORTED_MODULE_2__/* .Hash */ .V.schema,
-      taggedTransaction: _transaction_signature_payload_tagged_transaction_js__WEBPACK_IMPORTED_MODULE_3__/* .TransactionSignaturePayloadTaggedTransaction */ .JO.schema
-    }
-  );
-  constructor(input) {
-    super();
-    this.networkId = input.networkId instanceof _hash_js__WEBPACK_IMPORTED_MODULE_2__/* .Hash */ .V ? input.networkId : new _hash_js__WEBPACK_IMPORTED_MODULE_2__/* .Hash */ .V(input.networkId);
-    this.taggedTransaction = input.taggedTransaction;
-  }
-  toXdrObject() {
-    return {
-      networkId: this.networkId.toXdrObject(),
-      taggedTransaction: this.taggedTransaction.toXdrObject()
-    };
-  }
-  static fromXdrObject(wire) {
-    return new TransactionSignaturePayload({
-      networkId: _hash_js__WEBPACK_IMPORTED_MODULE_2__/* .Hash */ .V.fromXdrObject(wire.networkId),
-      taggedTransaction: _transaction_signature_payload_tagged_transaction_js__WEBPACK_IMPORTED_MODULE_3__/* .TransactionSignaturePayloadTaggedTransaction */ .JO.fromXdrObject(
-        wire.taggedTransaction
-      )
-    });
-  }
-}
-
-
-//# sourceMappingURL=transaction-signature-payload.js.map
-
-
-/***/ }),
-
 /***/ 1618:
 /***/ ((__unused_webpack___webpack_module__, __webpack_exports__, __nccwpck_require__) => {
 
@@ -84723,31 +84654,6 @@ function makeIntShim(signed, bits) {
 
 
 //# sourceMappingURL=index.js.map
-
-
-/***/ }),
-
-/***/ 9838:
-/***/ ((__unused_webpack___webpack_module__, __webpack_exports__, __nccwpck_require__) => {
-
-/* harmony export */ __nccwpck_require__.d(__webpack_exports__, {
-/* harmony export */   $: () => (/* binding */ isUnionVariant)
-/* harmony export */ });
-/* unused harmony export expectUnionVariant */
-function expectUnionVariant(value, type) {
-  if (value.type !== type) {
-    throw new TypeError(
-      `Expected XDR variant '${type}', got '${value.type}' (${value.constructor.name})`
-    );
-  }
-  return value;
-}
-function isUnionVariant(value, type) {
-  return value.type === type;
-}
-
-
-//# sourceMappingURL=util.js.map
 
 
 /***/ }),
@@ -86705,6 +86611,11 @@ function includes(array, value) {
 /************************************************************************/
 var __webpack_exports__ = {};
 
+// EXPORTS
+__nccwpck_require__.d(__webpack_exports__, {
+  G: () => (/* binding */ deduplicateWarnings)
+});
+
 ;// CONCATENATED MODULE: external "os"
 const external_os_namespaceObject = __WEBPACK_EXTERNAL_createRequire(import.meta.url)("os");
 ;// CONCATENATED MODULE: ./node_modules/@actions/core/lib/utils.js
@@ -88101,7 +88012,7 @@ const _summary = new Summary();
  * @deprecated use `core.summary`
  */
 const markdownSummary = (/* unused pure expression or super */ null && (_summary));
-const summary = _summary;
+const summary_summary = _summary;
 //# sourceMappingURL=summary.js.map
 ;// CONCATENATED MODULE: ./node_modules/@actions/core/lib/path-utils.js
 
@@ -94529,19 +94440,13 @@ function getOctokit(token, options, ...additionalPlugins) {
     return new GitHubWithPlugins(getOctokitOptions(token, options));
 }
 //# sourceMappingURL=github.js.map
-;// CONCATENATED MODULE: external "node:fs"
-const external_node_fs_namespaceObject = __WEBPACK_EXTERNAL_createRequire(import.meta.url)("node:fs");
-;// CONCATENATED MODULE: external "node:path"
-const external_node_path_namespaceObject = __WEBPACK_EXTERNAL_createRequire(import.meta.url)("node:path");
 ;// CONCATENATED MODULE: external "node:process"
 const external_node_process_namespaceObject = __WEBPACK_EXTERNAL_createRequire(import.meta.url)("node:process");
 var external_node_process_default = /*#__PURE__*/__nccwpck_require__.n(external_node_process_namespaceObject);
-// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/rpc/server.js + 6 modules
-var rpc_server = __nccwpck_require__(9812);
-// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/contract.js
-var contract = __nccwpck_require__(453);
 // EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/keypair.js + 2 modules
 var base_keypair = __nccwpck_require__(8477);
+;// CONCATENATED MODULE: external "node:fs"
+const external_node_fs_namespaceObject = __WEBPACK_EXTERNAL_createRequire(import.meta.url)("node:fs");
 // EXTERNAL MODULE: ./node_modules/yaml/dist/index.js
 var dist = __nccwpck_require__(8815);
 ;// CONCATENATED MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/network.js
@@ -103891,25 +103796,205 @@ class IngestError extends Error {
  * resolve/resolves/resolved, followed by #<issue-number>. Issue references are
  * only ever matched inside the PR's own repo — cross-repo refs like
  * `owner/repo#123` are not (GitHub only auto-closes same-repo issues).
+ *
+ * The regex is deliberately permissive about what sits between the keyword and
+ * the `#`: GitHub accepts any whitespace (including newlines) and colons, and
+ * the keyword may be surrounded by punctuation or formatting. It also accepts
+ * markdown link forms such as `fixes [#linked issue](https://.../123)`.
  */
-const CLOSING_KEYWORD_RE = /\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)\s+#(\d+)\b/gi;
+const CLOSING_KEYWORD_RE = /\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)\b[\s:,.:;-]*(?:#|\/(?:issues|pulls)\/)(\d+)\b/gi;
+/** Character used for removed content so matches cannot cross an ignored region. */
+const IGNORED_MARKER = '\u0000';
+/** Replaces each character with `filler` while preserving line breaks. */
+function replacePreservingNewlines(value, filler) {
+    return value.replace(/[^\r\n]/g, filler);
+}
+/** Returns true when a line contains only spaces, tabs, or a trailing carriage return. */
+function isBlankLine(line) {
+    return /^[ \t\r]*$/.test(line);
+}
+/**
+ * Returns true when an unquoted line starts a block that ends a blockquote
+ * paragraph, so it must not be treated as a lazy continuation line.
+ */
+function startsQuoteEndingBlock(line) {
+    const content = line.endsWith('\r') ? line.slice(0, -1) : line;
+    return (/^ {0,3}(?:#{1,6}(?:[ \t]|$)|<!--|(?:[-+*]|\d{1,9}[.)])[ \t]+)/.test(content) ||
+        /^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/.test(content));
+}
+/** Returns true when the line after `newlineIndex` is blank. */
+function blankLineFollows(body, newlineIndex) {
+    let j = newlineIndex + 1;
+    while (j < body.length) {
+        const c = body.charAt(j);
+        if (c === '\r' || c === ' ' || c === '\t') {
+            j += 1;
+            continue;
+        }
+        return c === '\n';
+    }
+    return true;
+}
+/**
+ * Removes quoted examples, fenced code blocks, inline code spans, and HTML
+ * comments before closing keywords are matched. Code, quotes, and attached
+ * comments become a non-whitespace marker (line breaks stay) so matches cannot
+ * cross them. Comments next to existing whitespace keep that whitespace.
+ */
+function stripIgnoredMarkdown(body) {
+    let result = '';
+    let i = 0;
+    let fence = null;
+    let inBlockquote = false;
+    while (i < body.length) {
+        const lineStart = i === 0 || body.charAt(i - 1) === '\n';
+        if (fence !== null) {
+            let lineEnd = body.indexOf('\n', i);
+            if (lineEnd === -1)
+                lineEnd = body.length;
+            const line = body.slice(i, lineEnd);
+            result += replacePreservingNewlines(line, IGNORED_MARKER);
+            const matchLine = line.endsWith('\r') ? line.slice(0, -1) : line;
+            const closing = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(matchLine);
+            if (closing !== null) {
+                const run = closing[1] ?? '';
+                if (run.charAt(0) === fence.char && run.length >= fence.length)
+                    fence = null;
+            }
+            if (lineEnd < body.length) {
+                result += '\n';
+                i = lineEnd + 1;
+            }
+            else {
+                i = lineEnd;
+            }
+            continue;
+        }
+        if (lineStart) {
+            let lineEnd = body.indexOf('\n', i);
+            if (lineEnd === -1)
+                lineEnd = body.length;
+            const line = body.slice(i, lineEnd);
+            const content = line.endsWith('\r') ? line.slice(0, -1) : line;
+            if (isBlankLine(line)) {
+                inBlockquote = false;
+                result += line;
+                result += lineEnd < body.length ? '\n' : '';
+                i = lineEnd < body.length ? lineEnd + 1 : lineEnd;
+                continue;
+            }
+            if (/^ {0,3}>/.test(content)) {
+                inBlockquote = !/^ {0,3}>[ \t]*$/.test(content);
+                result += replacePreservingNewlines(line, IGNORED_MARKER);
+                result += lineEnd < body.length ? '\n' : '';
+                i = lineEnd < body.length ? lineEnd + 1 : lineEnd;
+                continue;
+            }
+            const opening = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(content);
+            if (opening !== null) {
+                const run = opening[1] ?? '';
+                const info = opening[2] ?? '';
+                if (run.charAt(0) !== '`' || !info.includes('`')) {
+                    inBlockquote = false;
+                    result += replacePreservingNewlines(line, IGNORED_MARKER);
+                    result += lineEnd < body.length ? '\n' : '';
+                    i = lineEnd < body.length ? lineEnd + 1 : lineEnd;
+                    fence = { char: run.charAt(0), length: run.length };
+                    continue;
+                }
+            }
+            if (inBlockquote) {
+                if (!startsQuoteEndingBlock(content)) {
+                    result += replacePreservingNewlines(line, IGNORED_MARKER);
+                    result += lineEnd < body.length ? '\n' : '';
+                    i = lineEnd < body.length ? lineEnd + 1 : lineEnd;
+                    continue;
+                }
+                inBlockquote = false;
+            }
+        }
+        if (body.startsWith('<!--', i)) {
+            const closingIndex = body.indexOf('-->', i + 4);
+            const end = closingIndex === -1 ? body.length : closingIndex + 3;
+            const before = i > 0 ? body.charAt(i - 1) : '';
+            const after = end < body.length ? body.charAt(end) : '';
+            const keepWhitespace = before === '' || after === '' || /\s/.test(before) || /\s/.test(after);
+            result += replacePreservingNewlines(body.slice(i, end), keepWhitespace ? ' ' : IGNORED_MARKER);
+            i = end;
+            continue;
+        }
+        if (body.charAt(i) === '`') {
+            let runLength = 1;
+            while (body.charAt(i + runLength) === '`')
+                runLength += 1;
+            let search = i + runLength;
+            let closingIndex = -1;
+            while (search < body.length) {
+                if (body.charAt(search) === '\n' && blankLineFollows(body, search))
+                    break;
+                if (body.charAt(search) !== '`') {
+                    search += 1;
+                    continue;
+                }
+                let closingLength = 1;
+                while (body.charAt(search + closingLength) === '`')
+                    closingLength += 1;
+                if (closingLength === runLength) {
+                    closingIndex = search;
+                    break;
+                }
+                search += closingLength;
+            }
+            if (closingIndex === -1) {
+                result += body.slice(i, i + runLength);
+                i += runLength;
+            }
+            else {
+                result += replacePreservingNewlines(body.slice(i, closingIndex + runLength), IGNORED_MARKER);
+                i = closingIndex + runLength;
+            }
+            continue;
+        }
+        result += body.charAt(i);
+        i += 1;
+    }
+    return result;
+}
+/**
+ * Extracts closing references from prose, ignoring quoted examples, fenced code
+ * blocks, inline code spans, and HTML comments.
+ */
 function extractClosingIssueRefs(body) {
     if (body === null || body === '')
         return [];
+    const cleaned = stripIgnoredMarkdown(body);
     const refs = new Set();
     CLOSING_KEYWORD_RE.lastIndex = 0;
     let match;
-    while ((match = CLOSING_KEYWORD_RE.exec(body)) !== null) {
+    while ((match = CLOSING_KEYWORD_RE.exec(cleaned)) !== null) {
         refs.add(Number(match[1]));
     }
     return [...refs];
+}
+/**
+ * Best-effort detection of a revert PR: GitHub's Revert button produces the
+ * title `Revert "<original title>"` with the body `This reverts commit <sha>`,
+ * and `git revert` produces the same body line. A PR that matches is reported
+ * (never netted — see the revert policy in `src/counts.ts`).
+ */
+const REVERT_TITLE_RE = /^revert\s+"/i;
+const REVERT_BODY_RE = /\bthis reverts commit\b/i;
+function isRevertPullRequest(pr) {
+    if (REVERT_TITLE_RE.test(pr.title.trim()))
+        return true;
+    return pr.body !== null && REVERT_BODY_RE.test(pr.body);
 }
 async function findMergedPullRequests(octokit, repos, sinceIso) {
     const prs = [];
     const warnings = [];
     // The window is half-open — [since, now) — and the boundary is decided on
     // parsed epochs, never on the raw strings. `since` is operator-supplied and is
-    // only validated through Date.parse, which accepts shapes (a "+02:00" offset,
+    // only validated through Date.parse, which accepts shapes (a +02:00 offset,
     // a date-only value) that do not sort lexicographically alongside GitHub's
     // canonical `YYYY-MM-DDTHH:MM:SSZ` merged_at values. Comparing them as strings
     // silently drops in-window PRs, which understates totalIssuesClosed and so
@@ -103918,7 +104003,28 @@ async function findMergedPullRequests(octokit, repos, sinceIso) {
     if (Number.isNaN(sinceMs)) {
         throw new IngestError(`cycle window boundary is not a valid ISO 8601 timestamp: '${sinceIso}'`);
     }
-    for (const { owner, name: repo } of repos) {
+    for (const { owner: rawOwner, name: rawRepo } of repos) {
+        let owner = rawOwner;
+        let repo = rawRepo;
+        if (typeof octokit.rest.repos?.get === 'function') {
+            try {
+                const { data: repoData } = await octokit.rest.repos.get({ owner: rawOwner, repo: rawRepo });
+                if (repoData?.owner?.login && repoData?.name) {
+                    if (repoData.owner.login !== rawOwner || repoData.name !== rawRepo) {
+                        warnings.push(`repository ${rawOwner}/${rawRepo} moved to ${repoData.owner.login}/${repoData.name}; using canonical location`);
+                        owner = repoData.owner.login;
+                        repo = repoData.name;
+                    }
+                }
+            }
+            catch (err) {
+                const status = err?.status;
+                if (status === 404) {
+                    throw new IngestError(`repository ${rawOwner}/${rawRepo} was not found (deleted or transferred without redirect)`, { cause: err });
+                }
+                throw new IngestError(`failed to resolve repository ${rawOwner}/${rawRepo}: ${describeError(err)}`, { cause: err });
+            }
+        }
         // GitHub's list endpoint cannot filter by merged_at, so narrow the crawl
         // by ordering: sort by updated_at descending and stop paging once a whole
         // page was last updated before the window. That is safe because merging
@@ -103926,30 +104032,78 @@ async function findMergedPullRequests(octokit, repos, sinceIso) {
         // window cannot appear on a page where every updated_at predates it. The
         // exact merged_at >= since filter below still decides inclusion.
         const results = [];
-        try {
-            for (let page = 1;; page++) {
-                const { data } = await octokit.rest.pulls.list({
-                    owner,
-                    repo,
-                    state: 'closed',
-                    sort: 'updated',
-                    direction: 'desc',
-                    per_page: 100,
-                    page,
-                });
-                results.push(...data);
-                if (data.length < 100)
-                    break;
-                const pagePredatesWindow = data.every((pr) => {
-                    const updatedMs = Date.parse(pr.updated_at);
-                    return !Number.isNaN(updatedMs) && updatedMs < sinceMs;
-                });
-                if (pagePredatesWindow)
-                    break;
+        if (typeof octokit.graphql === 'function') {
+            const query = `
+        query($q: String!, $cursor: String) {
+          search(query: $q, type: ISSUE, first: 100, after: $cursor) {
+            pageInfo { hasNextPage endCursor }
+            nodes {
+              ... on PullRequest {
+                number
+                title
+                body
+                mergedAt
+                updatedAt
+                author { login }
+              }
+            }
+          }
+        }
+      `;
+            try {
+                let cursor = null;
+                for (;;) {
+                    const res = await octokit.graphql(query, {
+                        q: `repo:${owner}/${repo} is:pr is:merged merged:>=${sinceIso}`,
+                        cursor,
+                    });
+                    for (const node of res.search.nodes) {
+                        if (!node || typeof node.number !== 'number')
+                            continue;
+                        results.push({
+                            number: node.number,
+                            title: node.title,
+                            body: node.body ?? null,
+                            merged_at: node.mergedAt,
+                            updated_at: node.updatedAt,
+                            user: node.author ? { login: node.author.login } : null,
+                        });
+                    }
+                    if (!res.search.pageInfo.hasNextPage || !res.search.pageInfo.endCursor)
+                        break;
+                    cursor = res.search.pageInfo.endCursor;
+                }
+            }
+            catch (err) {
+                throw new IngestError(`failed to search merged PRs via GraphQL for ${owner}/${repo}: ${describeError(err)}`, { cause: err });
             }
         }
-        catch (err) {
-            throw new IngestError(`failed to list closed PRs for ${owner}/${repo}: ${describeError(err)}`, { cause: err });
+        else {
+            try {
+                for (let page = 1;; page++) {
+                    const { data } = await octokit.rest.pulls.list({
+                        owner,
+                        repo,
+                        state: 'closed',
+                        sort: 'updated',
+                        direction: 'desc',
+                        per_page: 100,
+                        page,
+                    });
+                    results.push(...data);
+                    if (data.length < 100)
+                        break;
+                    const pagePredatesWindow = data.every((pr) => {
+                        const updatedMs = Date.parse(pr.updated_at);
+                        return !Number.isNaN(updatedMs) && updatedMs < sinceMs;
+                    });
+                    if (pagePredatesWindow)
+                        break;
+                }
+            }
+            catch (err) {
+                throw new IngestError(`failed to list closed PRs for ${owner}/${repo}: ${describeError(err)}`, { cause: err });
+            }
         }
         for (const pr of results) {
             if (pr.merged_at === null)
@@ -103994,14 +104148,33 @@ async function findMergedPullRequests(octokit, repos, sinceIso) {
             });
         }
     }
-    // Deterministic order regardless of API paging order: oldest merge first.
-    prs.sort((a, b) => Date.parse(a.mergedAt) - Date.parse(b.mergedAt) || a.number - b.number);
+    // Deterministic merged-time order: cycle-level dedup credits the first
+    // merged PR that closed an issue, so cross-repo iteration order must not
+    // decide attribution. Tie-break on owner/repo/number for stability.
+    prs.sort((a, b) => {
+        const byTime = Date.parse(a.mergedAt) - Date.parse(b.mergedAt);
+        if (byTime !== 0)
+            return byTime;
+        const ka = `${a.owner}/${a.repo}#${a.number}`;
+        const kb = `${b.owner}/${b.repo}#${b.number}`;
+        return ka < kb ? -1 : ka > kb ? 1 : 0;
+    });
     return { prs, warnings };
 }
 async function ingestCycle(octokit, repos, sinceIso) {
     const { prs, warnings } = await findMergedPullRequests(octokit, repos, sinceIso);
     const contributions = [];
+    const revertedPrs = [];
     for (const pr of prs) {
+        if (isRevertPullRequest(pr)) {
+            revertedPrs.push({
+                owner: pr.owner,
+                repo: pr.repo,
+                number: pr.number,
+                author: pr.author,
+                title: pr.title,
+            });
+        }
         const refs = extractClosingIssueRefs(pr.body);
         for (const issueNumber of refs) {
             contributions.push({
@@ -104014,15 +104187,27 @@ async function ingestCycle(octokit, repos, sinceIso) {
             });
         }
     }
-    return { contributions, mergedPrCount: prs.length, warnings };
+    return { contributions, mergedPrCount: prs.length, revertedPrs, warnings };
 }
 
 ;// CONCATENATED MODULE: ./src/counts.ts
 
+/** Serialized `unregistered_contributors` action output (deterministic JSON array). */
+function serializeUnregisteredContributors(unregistered) {
+    return JSON.stringify(unregistered);
+}
 function normalizeHandle(handle) {
     return handle.trim().replace(/^@/, '').toLowerCase();
 }
 function countIssuesByContributor(contributions, registry, options = {}) {
+    // Grouped by lowercased GitHub login so mixed-case spellings of one handle
+    // aggregate into one contributor instead of splitting into separate entries.
+    const buckets = new Map();
+    // Issues already counted this cycle, regardless of author — a close-reopen-
+    // re-close sequence adds nothing beyond the first close.
+    const seenIssues = new Set();
+    // issueKey -> lowercased author handle -> the PR numbers claiming that issue.
+    const claimsByIssue = new Map();
     const excludedHandles = new Set();
     if (options.excludedAuthors !== undefined) {
         for (const raw of options.excludedAuthors) {
@@ -104031,43 +104216,77 @@ function countIssuesByContributor(contributions, registry, options = {}) {
                 excludedHandles.add(normalized);
         }
     }
-    const totals = new Map();
-    // issueKey -> lowercased author handle -> the PR numbers claiming that issue.
-    const claimsByIssue = new Map();
     for (const contribution of contributions) {
         // Distinctness is per (owner, repo, issueNumber) — issue numbers are only
         // unique within a repo.
         const issueKey = `${contribution.owner}/${contribution.repo}#${contribution.issueNumber}`;
-        const entry = totals.get(contribution.prAuthor) ?? {
-            issues: new Set(),
-            repos: new Set(),
-        };
-        entry.issues.add(issueKey);
-        entry.repos.add(`${contribution.owner}/${contribution.repo}`);
-        totals.set(contribution.prAuthor, entry);
+        // Track every claim regardless of the once-per-cycle attribution below so
+        // competing authors are always surfaced for review.
         const authorKey = contribution.prAuthor.toLowerCase();
         const claimers = claimsByIssue.get(issueKey) ?? new Map();
         const claimer = claimers.get(authorKey) ?? { github: contribution.prAuthor, prs: new Set() };
         claimer.prs.add(contribution.prNumber);
         claimers.set(authorKey, claimer);
         claimsByIssue.set(issueKey, claimers);
+        if (seenIssues.has(issueKey))
+            continue; // already counted this cycle (incl. reopen/re-close)
+        seenIssues.add(issueKey);
+        const loginKey = contribution.prAuthor.toLowerCase();
+        const repoKey = `${contribution.owner}/${contribution.repo}`;
+        const existing = buckets.get(loginKey);
+        if (existing !== undefined) {
+            existing.issues.add(issueKey);
+            existing.repos.add(repoKey);
+            continue;
+        }
+        const contributor = findContributor(registry, contribution.prAuthor);
+        buckets.set(loginKey, {
+            display: contributor?.github ?? contribution.prAuthor,
+            registered: contributor !== undefined,
+            issues: new Set([issueKey]),
+            repos: new Set([repoKey]),
+        });
     }
     const countsByGithub = new Map();
     const unregistered = [];
     const excluded = [];
-    for (const [handle, { issues, repos }] of totals) {
-        if (excludedHandles.has(normalizeHandle(handle))) {
-            excluded.push({ github: handle, issues: issues.size, repos: [...repos] });
+    for (const bucket of buckets.values()) {
+        const repos = [...bucket.repos].sort();
+        if (excludedHandles.has(normalizeHandle(bucket.display))) {
+            excluded.push({
+                github: bucket.display,
+                issues: bucket.issues.size,
+                repos,
+            });
             continue;
         }
-        const contributor = findContributor(registry, handle);
-        if (contributor === undefined) {
-            unregistered.push({ github: handle, issues: issues.size, repos: [...repos] });
+        if (!bucket.registered) {
+            unregistered.push({
+                github: bucket.display,
+                issues: bucket.issues.size,
+                repos,
+            });
             continue;
         }
-        const current = countsByGithub.get(contributor.github) ?? 0;
-        countsByGithub.set(contributor.github, current + issues.size);
+        countsByGithub.set(bucket.display, bucket.issues.size);
     }
+    // Deterministic output for tooling and summaries: unregistered authors are
+    // deduplicated (one entry per case-insensitive login) and sorted by handle;
+    // each entry's repos are sorted. Display casing is not lowercased/mutated.
+    unregistered.sort((a, b) => {
+        const la = a.github.toLowerCase();
+        const lb = b.github.toLowerCase();
+        if (la !== lb)
+            return la < lb ? -1 : 1;
+        return a.github < b.github ? -1 : a.github > b.github ? 1 : 0;
+    });
+    excluded.sort((a, b) => {
+        const la = normalizeHandle(a.github);
+        const lb = normalizeHandle(b.github);
+        if (la !== lb)
+            return la < lb ? -1 : 1;
+        return a.github < b.github ? -1 : a.github > b.github ? 1 : 0;
+    });
     const warnings = [];
     for (const issueKey of [...claimsByIssue.keys()].sort()) {
         const claimers = [...claimsByIssue.get(issueKey).values()];
@@ -104086,6 +104305,10 @@ function countIssuesByContributor(contributions, registry, options = {}) {
 
 // EXTERNAL MODULE: external "node:crypto"
 var external_node_crypto_ = __nccwpck_require__(7598);
+;// CONCATENATED MODULE: external "node:path"
+const external_node_path_namespaceObject = __WEBPACK_EXTERNAL_createRequire(import.meta.url)("node:path");
+// EXTERNAL MODULE: external "node:util"
+var external_node_util_ = __nccwpck_require__(7975);
 // EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/generated/sc-val.js + 4 modules
 var sc_val = __nccwpck_require__(8497);
 // EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/generated/int128-parts.js
@@ -104158,9 +104381,12 @@ function leafPayload(stellarPubkey, amount) {
 function leafHash(stellarPubkey, amount) {
     return (0,external_node_crypto_.createHash)('sha256').update(leafPayload(stellarPubkey, amount)).digest();
 }
+function hashOrderedPair(left, right) {
+    return (0,external_node_crypto_.createHash)('sha256').update(Buffer.concat([left, right])).digest();
+}
 function hashSortedPair(a, b) {
     const [lo, hi] = Buffer.compare(a, b) <= 0 ? [a, b] : [b, a];
-    return (0,external_node_crypto_.createHash)('sha256').update(Buffer.concat([lo, hi])).digest();
+    return hashOrderedPair(lo, hi);
 }
 /**
  * Builds the sorted-pair Merkle tree over the payout leaves.
@@ -104168,29 +104394,56 @@ function hashSortedPair(a, b) {
  * Leaf order is deterministic: ascending stellar pubkey bytes. The manifest
  * entries may be in any order; the tree pins the order itself, so the root is
  * reproducible from the manifest alone.
+ *
+ * Cost is O(n log n) with O(1) work per comparison: public keys are decoded
+ * exactly once, before the sort, never inside the comparator (a comparator
+ * that decodes re-verifies strkey checksums O(n log n) times).
+ *
+ * Duplicate payout addresses are rejected: two leaves for one address would
+ * make the address's leaf ambiguous (a claim could pick either amount), and the
+ * contract credits a pull-payment balance per proof, not per address.
  */
 function merkle_buildMerkleRoot(entries) {
     if (entries.length === 0) {
         throw new merkle_MerkleError('cannot build a Merkle tree from zero leaves');
     }
-    const sorted = [...entries].sort((a, b) => {
-        const aKey = Buffer.from(strkey/* StrKey */.L8.decodeEd25519PublicKey(a.stellar));
-        const bKey = Buffer.from(strkey/* StrKey */.L8.decodeEd25519PublicKey(b.stellar));
-        return Buffer.compare(aKey, bKey);
+    const sorted = entries
+        .map((entry) => {
+        if (!strkey/* StrKey */.L8.isValidEd25519PublicKey(entry.stellar)) {
+            throw new merkle_MerkleError(`invalid stellar public key: '${entry.stellar}'`);
+        }
+        return { entry, key: Buffer.from(strkey/* StrKey */.L8.decodeEd25519PublicKey(entry.stellar)) };
+    })
+        .sort((a, b) => Buffer.compare(a.key, b.key));
+    for (let i = 1; i < sorted.length; i += 1) {
+        if (sorted[i].key.equals(sorted[i - 1].key)) {
+            throw new merkle_MerkleError(`duplicate stellar address in payout leaves: '${sorted[i].entry.stellar}'; ` +
+                `each contributor must have a unique payout address`);
+        }
+    }
+    let hashCount = 0;
+    let level = sorted.map(({ entry }) => {
+        hashCount += 1;
+        return leafHash(entry.stellar, entry.amount);
     });
-    let level = sorted.map((entry) => leafHash(entry.stellar, entry.amount));
     const levels = [level];
     while (level.length > 1) {
         const next = [];
         for (let i = 0; i < level.length; i += 2) {
             const left = level[i];
             const right = level[i + 1];
-            next.push(right === undefined ? left : hashSortedPair(left, right));
+            if (right === undefined) {
+                next.push(left); // odd node promoted — no hash
+            }
+            else {
+                hashCount += 1;
+                next.push(hashSortedPair(left, right));
+            }
         }
         level = next;
         levels.push(level);
     }
-    return { root: level[0], leaves: levels[0], levels };
+    return { root: level[0], leaves: levels[0], levels, hashCount };
 }
 /**
  * Extracts the bottom-up sorted-pair Merkle proof (sibling hashes) for a
@@ -104228,8 +104481,83 @@ function verifyMerkleProof(stellarPubkey, amount, proof, root) {
     }
     return hash.equals(root);
 }
+/**
+ * Sibling path for the leaf at `index`, matching the proof format the contract
+ * verifies (`credit_claim(contributor, cycle_id, amount, proof)` takes a plain
+ * `Vec<BytesN<32>>` of siblings).
+ *
+ * `directions` records where each sibling sits relative to the running hash
+ * (`'left'` => sha256(sibling || hash)). The contract's verifier does not need
+ * them — it concatenates every pair in ascending byte order, and the sorted-pair
+ * construction makes both folds identical — but consumers that verify without
+ * sorting can fold in the recorded order.
+ *
+ * A promoted odd node has no sibling at its level, so that level contributes
+ * neither a sibling nor a direction.
+ */
+function merkleProofForIndex(tree, index) {
+    if (!Number.isInteger(index) || index < 0 || index >= tree.leaves.length) {
+        throw new merkle_MerkleError(`leaf index out of range: ${index} (tree has ${tree.leaves.length} leaf/leaves)`);
+    }
+    const siblings = [];
+    const directions = [];
+    let position = index;
+    for (let depth = 0; depth < tree.levels.length - 1; depth += 1) {
+        const level = tree.levels[depth];
+        const sibling = level[position % 2 === 0 ? position + 1 : position - 1];
+        if (sibling !== undefined) {
+            const current = level[position];
+            siblings.push(sibling);
+            directions.push(Buffer.compare(sibling, current) <= 0 ? 'left' : 'right');
+        }
+        position = Math.floor(position / 2);
+    }
+    return { leaf: tree.leaves[index], leafIndex: index, siblings, directions, root: tree.root };
+}
+/**
+ * Builds the tree over `entries` and returns the proof for one contributor's
+ * leaf. The amount is optional when the address appears exactly once (it must);
+ * supply it to assert the exact `(address, amount)` pair being proven.
+ *
+ * Throws {@link MerkleError} when the address is absent from the entries, when
+ * the supplied amount does not match, or when the tree itself is invalid
+ * (duplicate addresses, zero entries).
+ */
+function buildMerkleProof(entries, stellar, amount) {
+    const tree = merkle_buildMerkleRoot(entries);
+    const target = amount === undefined
+        ? entries.find((entry) => entry.stellar === stellar)
+        : { stellar, amount };
+    if (target === undefined) {
+        throw new merkle_MerkleError(`leaf not found in the tree: '${stellar}' has no payout entry`);
+    }
+    const leaf = leafHash(target.stellar, target.amount);
+    const index = tree.leaves.findIndex((node) => node.equals(leaf));
+    if (index === -1) {
+        throw new merkle_MerkleError(`leaf not found in the tree: no payout entry for '${stellar}' with amount ${target.amount}`);
+    }
+    return merkleProofForIndex(tree, index);
+}
+/**
+ * Folds `proof` bottom-up using its recorded directions and compares the result
+ * with `root` (default: the proof's own root). Direction-sensitive on purpose —
+ * it is the check that the sibling path and its directions are consistent.
+ */
+function verifyMerkleProofPath(proof, root = proof.root) {
+    if (proof.siblings.length !== proof.directions.length)
+        return false;
+    let hash = proof.leaf;
+    for (const [i, sibling] of proof.siblings.entries()) {
+        hash =
+            proof.directions[i] === 'left'
+                ? hashOrderedPair(sibling, hash)
+                : hashOrderedPair(hash, sibling);
+    }
+    return hash.equals(root);
+}
 
 ;// CONCATENATED MODULE: ./src/manifest.ts
+
 
 
 
@@ -104287,6 +104615,7 @@ function computePayouts(issuesByGithub, registry, poolAmount) {
     }
     // Deterministic review order: most issues closed first, then handle.
     entries.sort((a, b) => b.issuesClosed - a.issuesClosed || a.github.localeCompare(b.github));
+    assertUniquePayoutAddresses(entries);
     const totalDistributed = entries.reduce((sum, entry) => sum + BigInt(entry.amount), 0n);
     const dustRemainder = poolAmount - totalDistributed;
     return {
@@ -104295,6 +104624,47 @@ function computePayouts(issuesByGithub, registry, poolAmount) {
         totalDistributed: totalDistributed.toString(),
         dustRemainder: dustRemainder.toString(),
     };
+}
+/**
+ * Rejects payout entries that share a Stellar address. Two entries for one
+ * address would put two leaves for the same payee in the tree, making that
+ * payee's claim ambiguous; the registry's duplicate-handle check cannot catch
+ * it because two GitHub handles can (mistakenly) point at one wallet.
+ *
+ * Addresses are compared case-insensitively: strkeys are uppercase base32, so a
+ * case-only difference is the same account.
+ */
+function assertUniquePayoutAddresses(entries) {
+    const ownerByAddress = new Map();
+    for (const entry of entries) {
+        const key = entry.stellar.toUpperCase();
+        const owner = ownerByAddress.get(key);
+        if (owner !== undefined) {
+            throw new ManifestError(`duplicate stellar address in payout entries: '${entry.stellar}' is assigned to both ` +
+                `'${owner}' and '${entry.github}'; each contributor must have a distinct payout address`);
+        }
+        ownerByAddress.set(key, entry.github);
+    }
+}
+/** Reads and parses one manifest file, failing loudly with its path on any problem. */
+function readManifestJson(path) {
+    let raw;
+    try {
+        raw = (0,external_node_fs_namespaceObject.readFileSync)(path, 'utf8');
+    }
+    catch (err) {
+        throw new ManifestError(`cannot read committed manifest '${path}': ${describeError(err)}`, {
+            cause: err,
+        });
+    }
+    try {
+        return JSON.parse(raw);
+    }
+    catch (err) {
+        throw new ManifestError(`committed manifest '${path}' is not valid JSON: ${describeError(err)}`, {
+            cause: err,
+        });
+    }
 }
 /**
  * Finds the last posted cycle from this repo's committed audit trail
@@ -104328,24 +104698,7 @@ function readLastManifestWindow(manifestDir) {
         return null;
     const lastCycleId = Math.max(...ids);
     const path = (0,external_node_path_namespaceObject.join)(manifestDir, `cycle-${lastCycleId}.json`);
-    let raw;
-    try {
-        raw = (0,external_node_fs_namespaceObject.readFileSync)(path, 'utf8');
-    }
-    catch (err) {
-        throw new ManifestError(`cannot read committed manifest '${path}': ${describeError(err)}`, {
-            cause: err,
-        });
-    }
-    let parsed;
-    try {
-        parsed = JSON.parse(raw);
-    }
-    catch (err) {
-        throw new ManifestError(`committed manifest '${path}' is not valid JSON: ${describeError(err)}`, {
-            cause: err,
-        });
-    }
+    const parsed = readManifestJson(path);
     if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
         throw new ManifestError(`committed manifest '${path}' must be a JSON object`);
     }
@@ -104507,18 +104860,147 @@ function buildManifest(opts) {
         merkleRoot: opts.merkleRoot,
     };
 }
+/**
+ * Rejects a cycle window that starts before the last committed manifest was
+ * generated. Such a window overlaps the previous cycle and could count the
+ * same merged PRs twice. A `since` exactly equal to the last `generatedAt`
+ * is the normal, non-overlapping boundary; with no committed manifest
+ * (cycle 0) any valid `since` is allowed.
+ */
+function assertNonOverlappingCycleWindow(sinceIso, lastWindow) {
+    const sinceMs = Date.parse(sinceIso);
+    if (Number.isNaN(sinceMs)) {
+        throw new ManifestError(`since must be a valid ISO 8601 timestamp, got '${sinceIso}'`);
+    }
+    if (lastWindow === null)
+        return;
+    if (sinceMs < Date.parse(lastWindow.generatedAt)) {
+        throw new ManifestError(`since '${sinceIso}' precedes the last committed manifest's generatedAt ` +
+            `'${lastWindow.generatedAt}' (cycle ${lastWindow.cycleId}); refusing to start an ` +
+            `overlapping cycle window that could double-count merged PRs`);
+    }
+}
+function markdownCell(value) {
+    return value.replaceAll('|', '\\|').replaceAll(/\r?\n/g, ' ');
+}
+/**
+ * Human-readable markdown summary of a distribution manifest, shared by the
+ * job summary and the run log so the two can never drift apart. Pure
+ * formatting — amounts stay decimal strings, exactly as recorded.
+ */
+function buildManifestSummaryMarkdown(manifest, opts = {}) {
+    const lines = [
+        `## Distribution manifest — cycle ${manifest.cycleId}`,
+        '',
+        `- Generated: \`${manifest.generatedAt}\``,
+        `- Pool: \`${manifest.poolAmount}\` stroops`,
+        `- Total issues closed: ${manifest.totalIssuesClosed}`,
+        `- Dust remainder: \`${manifest.dustRemainder}\` stroops (left in vault)`,
+        `- Merkle root: \`${manifest.merkleRoot}\``,
+    ];
+    if (opts.manifestPath !== undefined) {
+        lines.push(`- Manifest: \`${opts.manifestPath}\``);
+    }
+    if (opts.dryRun !== undefined) {
+        lines.push(`- Dry run: ${opts.dryRun ? 'yes' : 'no'}`);
+    }
+    lines.push('', '| Contributor | Issues closed | Amount (stroops) | Stellar |', '| --- | ---: | ---: | --- |');
+    if (manifest.entries.length === 0) {
+        lines.push('| _none_ | 0 | 0 | — |');
+    }
+    else {
+        for (const entry of manifest.entries) {
+            lines.push(`| ${markdownCell(entry.github)} | ${entry.issuesClosed} | ${entry.amount} | ${markdownCell(entry.stellar)} |`);
+        }
+    }
+    return `${lines.join('\n')}\n`;
+}
+/**
+ * Writes a manifest atomically: the JSON goes to a uniquely named temp file
+ * in the same directory, is flushed to disk, and is then renamed over the
+ * target. A crash mid-write can therefore only leave a stray temp file —
+ * never a truncated `cycle-<id>.json` in the audit trail. On failure the
+ * temp file is removed and any pre-existing manifest is left untouched.
+ */
+function writeManifestAtomically(manifestPath, manifest) {
+    const dir = (0,external_node_path_namespaceObject.dirname)(manifestPath);
+    const tempPath = (0,external_node_path_namespaceObject.join)(dir, `.${(0,external_node_path_namespaceObject.basename)(manifestPath)}.tmp-${process.pid}-${(0,external_node_crypto_.randomUUID)()}`);
+    try {
+        (0,external_node_fs_namespaceObject.mkdirSync)(dir, { recursive: true });
+        const fd = (0,external_node_fs_namespaceObject.openSync)(tempPath, 'wx');
+        try {
+            (0,external_node_fs_namespaceObject.writeFileSync)(fd, `${JSON.stringify(manifest, null, 2)}\n`);
+            (0,external_node_fs_namespaceObject.fsyncSync)(fd);
+        }
+        finally {
+            (0,external_node_fs_namespaceObject.closeSync)(fd);
+        }
+        (0,external_node_fs_namespaceObject.renameSync)(tempPath, manifestPath);
+    }
+    catch (err) {
+        (0,external_node_fs_namespaceObject.rmSync)(tempPath, { force: true });
+        if (err instanceof ManifestError)
+            throw err;
+        throw new ManifestError(`cannot write manifest '${manifestPath}' atomically: ${describeError(err)}`, { cause: err });
+    }
+}
+/** `cycle-<id>.json` for a committed manifest, `cycle-<id>.dry-run.json` for a dry run. */
+function manifestFileName(cycleId, dryRun = false) {
+    return dryRun ? `cycle-${cycleId}.dry-run.json` : `cycle-${cycleId}.json`;
+}
+/**
+ * Writes the cycle manifest, refusing to rewrite an existing committed
+ * `cycle-<id>.json` with different content.
+ *
+ * The committed manifest is the audit trail — it defines the next cycle's
+ * window, and the on-chain root is expected to be reproducible from it — so a
+ * second run for the same cycle may only reproduce it exactly. The existing
+ * file is validated first (format version, shape, and filename/content
+ * agreement), identical content (deep-equal JSON) is a no-op success that
+ * keeps workflow re-runs idempotent, and any difference throws
+ * {@link ManifestError} while leaving the file byte-for-byte intact. Writes go
+ * through {@link writeManifestAtomically}, so a crash cannot truncate the
+ * audit trail. Dry-run artifacts are not the audit trail and are overwritten
+ * freely.
+ */
+function writeManifestFile(opts) {
+    const dryRun = opts.dryRun ?? false;
+    const path = (0,external_node_path_namespaceObject.join)(opts.manifestDir, manifestFileName(opts.manifest.cycleId, dryRun));
+    if (!dryRun && (0,external_node_fs_namespaceObject.existsSync)(path)) {
+        const existing = readManifestJson(path);
+        const validated = validateManifest(existing, {
+            source: path,
+            allowLegacyUnversioned: true,
+        });
+        if (validated.cycleId !== opts.manifest.cycleId) {
+            throw new ManifestError(`existing manifest '${path}' has cycleId=${validated.cycleId}; refusing to overwrite it with ` +
+                `cycle ${opts.manifest.cycleId}`);
+        }
+        if (!(0,external_node_util_.isDeepStrictEqual)(existing, opts.manifest)) {
+            throw new ManifestError(`refusing to overwrite existing manifest '${path}' with different content: the committed ` +
+                `manifest is cycle ${opts.manifest.cycleId}'s audit trail and the next cycle's window ` +
+                `boundary. Re-run with inputs that reproduce it exactly, or use a new cycle id.`);
+        }
+        return { path, wrote: false };
+    }
+    writeManifestAtomically(path, opts.manifest);
+    return { path, wrote: true };
+}
 
+// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/rpc/server.js + 6 modules
+var rpc_server = __nccwpck_require__(9812);
+// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/contract.js
+var contract = __nccwpck_require__(453);
+// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/generated/transaction-envelope.js
+var transaction_envelope = __nccwpck_require__(9675);
 // EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/numbers/index.js
 var numbers = __nccwpck_require__(8370);
-// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/transaction_builder.js + 2 modules
-var transaction_builder = __nccwpck_require__(2931);
-// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/scval.js + 1 modules
-var scval = __nccwpck_require__(6519);
-// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/fee_bump_transaction.js
-var fee_bump_transaction = __nccwpck_require__(7221);
+// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/transaction_builder.js + 9 modules
+var transaction_builder = __nccwpck_require__(1738);
 // EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/rpc/api.js
 var api = __nccwpck_require__(2361);
 ;// CONCATENATED MODULE: ./src/relay.ts
+
 
 
 
@@ -104537,6 +105019,10 @@ var api = __nccwpck_require__(2361);
  *
  *   post_cycle_root(cycle_id: u64, root: Bytes(32), total_amount: i128)
  *
+ * `simulateCycleRoot` is the dry-run counterpart of `relayCycleRoot`: it runs
+ * the same checks and builds the same `post_cycle_root` transaction, but only
+ * simulates it (reporting success and the resource fee) and never submits.
+ *
  * The contract CANNOT enumerate posted cycles (there is no "latest cycle"
  * call), so the window for the next cycle is derived from this repo's own
  * committed audit trail (manifests/cycle-<id>.json) — see
@@ -104551,6 +105037,49 @@ class RelayError extends Error {
         super(message, options);
         this.name = 'RelayError';
     }
+}
+/**
+ * Default ceiling on the total stroops one relay may pay: 1 XLM. A fee spike
+ * (a Soroban resource-fee estimate that suddenly balloons) must never be able
+ * to drain the oracle account — anything above this is refused before a
+ * signature is produced, unless the operator raises `max_fee` explicitly.
+ */
+const DEFAULT_MAX_FEE = 10000000n;
+/**
+ * Resolves the Soroban RPC endpoint. An explicit `rpc_url` input always wins
+ * over the per-network registry default.
+ */
+function resolveRpcUrl(rpcUrlInput, network) {
+    return rpcUrlInput !== '' ? rpcUrlInput : defaultRpcUrl(network);
+}
+/**
+ * Builds the relay context (RPC server, vault contract, oracle keypair) for a
+ * non-dry-run cycle. Not called when `dryRun` is true.
+ */
+function createRelayContext(opts) {
+    const rpcUrl = resolveRpcUrl(opts.rpcUrlInput, opts.network);
+    const server = new rpc_server/* RpcServer */.vO(rpcUrl);
+    const vault = new contract/* Contract */.N(opts.vaultContract);
+    const keypair = base_keypair/* Keypair */.A.fromSecret(opts.oracleSecret);
+    return { server, vault, keypair, rpcUrl };
+}
+/**
+ * Returns the relay context only when relaying is enabled. A dry run returns
+ * `undefined` before touching the Soroban server constructor or the oracle
+ * keypair, so it stays side-effect free and makes no network calls.
+ */
+function createRelayContextForRun(opts) {
+    if (opts.dryRun)
+        return undefined;
+    if (opts.oracleSecret === undefined || opts.oracleSecret === '') {
+        throw new RelayError('ORACLE_SECRET_KEY is required when dry_run is false');
+    }
+    return createRelayContext({
+        rpcUrlInput: opts.rpcUrlInput,
+        network: opts.network,
+        vaultContract: opts.vaultContract,
+        oracleSecret: opts.oracleSecret,
+    });
 }
 function scvU64(value) {
     let asBigInt;
@@ -104567,6 +105096,52 @@ function scvU64(value) {
         throw new RelayError(`invalid u64 value: ${value}`);
     }
     return sc_val/* ScVal */.wq.scvU64(asBigInt);
+}
+/**
+ * Pins the ScVal bytes that will reach the contract against the Merkle root
+ * buffer.
+ *
+ * The transaction is serialized, re-parsed from XDR (the exact bytes that get
+ * signed and submitted), and walked to the `post_cycle_root` invocation; its
+ * `root` argument must be ScVal Bytes whose value is byte-for-byte the buffer
+ * this run computed. Anything else — an SDK encoding change, an argument
+ * reorder, a wrong buffer handed to `vault.call` — throws {@link RelayError}
+ * before a signature is ever produced. This is the assertion that "we relayed
+ * the root we computed" holds at the byte level, not just by construction.
+ */
+function assertRootArgPinned(tx, root) {
+    if (root.length !== 32) {
+        throw new RelayError(`merkle root must be exactly 32 bytes, got ${root.length}`);
+    }
+    const envelope = transaction_envelope/* TransactionEnvelope */.BB.fromXdr(tx.toEnvelope().toXdr());
+    if (envelope.type !== 'envelopeTypeTx') {
+        throw new RelayError(`expected a v1 transaction envelope, got '${envelope.type}'`);
+    }
+    const operations = envelope.value.tx.operations;
+    if (operations.length !== 1) {
+        throw new RelayError(`expected exactly one operation, got ${operations.length}`);
+    }
+    const body = operations[0].body;
+    if (body.type !== 'invokeHostFunction') {
+        throw new RelayError(`expected an invokeHostFunction operation, got '${body.type}'`);
+    }
+    const hostFunction = body.invokeHostFunctionOp.hostFunction;
+    if (hostFunction.type !== 'hostFunctionTypeInvokeContract') {
+        throw new RelayError(`expected a contract invocation, got '${hostFunction.type}'`);
+    }
+    const args = hostFunction.invokeContract.args;
+    const rootArg = args[1];
+    if (rootArg === undefined) {
+        throw new RelayError(`post_cycle_root invocation carries ${args.length} argument(s); the root argument is missing`);
+    }
+    if (rootArg.type !== 'scvBytes') {
+        throw new RelayError(`post_cycle_root root argument must be ScVal Bytes, got '${rootArg.type}'`);
+    }
+    const pinned = Buffer.from(rootArg.bytes.value);
+    if (pinned.length !== 32 || !pinned.equals(root)) {
+        throw new RelayError(`post_cycle_root root argument (${pinned.length} bytes, ${pinned.toString('hex')}) does not ` +
+            `match the Merkle root buffer (${root.length} bytes, ${root.toString('hex')}); refusing to sign`);
+    }
 }
 /**
  * Parses `get_cycle_info`'s return value. Returns `null` when the contract
@@ -104639,13 +105214,7 @@ function parseCycleInfo(retval) {
  * guess when the chain is unreachable.
  */
 async function queryCycleInfo(server, vault, sourcePubkey, networkPassphrase, cycleId) {
-    let account;
-    try {
-        account = await server.getAccount(sourcePubkey);
-    }
-    catch (err) {
-        throw new RelayError(`cannot load relay account ${sourcePubkey} from Soroban RPC: ${describeRelayError(err)}`, { cause: err });
-    }
+    const account = await loadRelayAccount(server, sourcePubkey, networkPassphrase);
     const tx = new transaction_builder/* TransactionBuilder */.Qc(account, { fee: transaction_builder/* BASE_FEE */.hJ, networkPassphrase })
         .addOperation(vault.call('get_cycle_info', scvU64(cycleId)))
         .setTimeout(transaction_builder/* TimeoutInfinite */.KU)
@@ -104660,10 +105229,12 @@ async function queryCycleInfo(server, vault, sourcePubkey, networkPassphrase, cy
     if ('error' in simulation) {
         throw new RelayError(`get_cycle_info simulation failed: ${simulation.error}`);
     }
+    // A successful invocation always carries a return value — Option::None is
+    // an explicit ScVal void. A missing one is not "no cycle": it is a reply we
+    // cannot interpret, so fail loudly instead of guessing.
     const retval = simulation.result?.retval;
     if (retval === undefined) {
-        core_warning('get_cycle_info simulation produced no return value; assuming no previous cycle');
-        return null;
+        throw new RelayError(`get_cycle_info(${cycleId}) simulation returned no value; refusing to guess the cycle state`);
     }
     return parseCycleInfo(retval);
 }
@@ -104759,36 +105330,24 @@ function assertTransactionSource(tx, expectedSource) {
  * public key is asserted to match the registry's `oracleAccount` — relaying
  * from the wrong identity means either the wrong secret was configured or the
  * registry is stale, and either way the on-chain post would be signed by an
- * unauthorized account. An optional `feeBumpKeypair` (FEE_BUMP_SECRET_KEY)
- * wraps the transaction in a fee bump when the relay account's own balance is
- * a concern. Fails loudly unless the transaction lands with status SUCCESS —
- * polling, not fire-and-forget.
+ * unauthorized account. The root ScVal in the built transaction is pinned
+ * byte-for-byte against the Merkle root buffer ({@link assertRootArgPinned})
+ * before signing, and the total fee the transaction will cost is capped at
+ * `maxFee` (default {@link DEFAULT_MAX_FEE}) so a fee spike cannot drain the
+ * oracle — or the fee-bump account — beyond what the operator allowed. An
+ * optional `feeBumpKeypair` (FEE_BUMP_SECRET_KEY) wraps the transaction in a
+ * fee bump when the relay account's own balance is a concern. Fails loudly
+ * unless the transaction lands with status SUCCESS — polling, not
+ * fire-and-forget.
  */
 async function relayCycleRoot(opts) {
-    const { server, vault, keypair, expectedOracleAccount, networkPassphrase, cycleId, root, totalAmount, } = opts;
-    if (root.length !== 32) {
-        throw new RelayError(`merkle root must be exactly 32 bytes, got ${root.length}`);
+    const { server, vault, keypair, networkPassphrase, cycleId, root, totalAmount } = opts;
+    const maxFee = opts.maxFee ?? DEFAULT_MAX_FEE;
+    if (maxFee <= 0n) {
+        throw new RelayError(`max_fee must be a positive number of stroops, got ${maxFee}`);
     }
-    // Oracle self-verification — before any RPC call. A mismatch means the
-    // configured ORACLE_SECRET_KEY does not belong to the registered oracle
-    // account; relaying anyway would post a root the contract's oracle-gate
-    // would reject (or, worse, sign with an unintended identity). Fail loudly.
+    const tx = await buildPostCycleRootTx(opts);
     const actualOracle = keypair.publicKey();
-    if (actualOracle !== expectedOracleAccount) {
-        throw new RelayError(`oracle identity mismatch: ORACLE_SECRET_KEY resolves to ${actualOracle}, ` +
-            `but the registry's oracleAccount is ${expectedOracleAccount}; refusing to relay`);
-    }
-    let account;
-    try {
-        account = await server.getAccount(keypair.publicKey());
-    }
-    catch (err) {
-        throw new RelayError(`cannot load relay account ${keypair.publicKey()} from Soroban RPC (is it funded?): ${describeRelayError(err)}`, { cause: err });
-    }
-    const tx = new transaction_builder/* TransactionBuilder */.Qc(account, { fee: transaction_builder/* BASE_FEE */.hJ, networkPassphrase })
-        .addOperation(vault.call('post_cycle_root', scvU64(cycleId), (0,scval/* nativeToScVal */.o5)(root), scvI128(totalAmount)))
-        .setTimeout(transaction_builder/* TimeoutInfinite */.KU)
-        .build();
     assertTransactionSource(tx, actualOracle);
     let prepared;
     try {
@@ -104801,11 +105360,31 @@ async function relayCycleRoot(opts) {
     if (footprintSummary !== null) {
         info(`post_cycle_root simulation footprint: ${footprintSummary}`);
     }
+    // Fee cap — checked before anything is signed. prepareTransaction folds the
+    // simulated resource fee into the transaction's total fee, so a fee spike
+    // shows up here; without the cap it would be paid silently by the oracle.
+    const preparedFee = BigInt(prepared.fee);
+    if (preparedFee > maxFee) {
+        throw new RelayError(`post_cycle_root would cost ${preparedFee} stroops, above the configured maximum of ` +
+            `${maxFee} stroops; refusing to relay (raise the max_fee input to allow a higher fee)`);
+    }
     assertTransactionSource(prepared, actualOracle);
+    // Pin the ScVal bytes against the root buffer on the exact envelope that is
+    // about to be signed — not on the arguments we believe we passed.
+    assertRootArgPinned(prepared, root);
     prepared.sign(keypair);
     const feeBump = opts.feeBumpKeypair;
-    const toSubmit = feeBump === undefined ? prepared : new fee_bump_transaction/* FeeBumpTransaction */.P(prepared.toEnvelope(), networkPassphrase);
+    let toSubmit = prepared;
     if (feeBump !== undefined) {
+        // Wrap with the SDK's fee-bump builder so the outer envelope carries a
+        // proper fee-bump envelope (fee source + outer fee), charged to the
+        // fee-bump account rather than the oracle.
+        toSubmit = transaction_builder/* TransactionBuilder */.Qc.buildFeeBumpTransaction(feeBump, String(transaction_builder/* BASE_FEE */.hJ), prepared, networkPassphrase);
+        const bumpFee = BigInt(toSubmit.fee);
+        if (bumpFee > maxFee) {
+            throw new RelayError(`fee-bump transaction would cost ${bumpFee} stroops, above the configured maximum of ` +
+                `${maxFee} stroops; refusing to relay (raise the max_fee input to allow a higher fee)`);
+        }
         toSubmit.sign(feeBump);
     }
     let sent;
@@ -104847,13 +105426,134 @@ async function relayCycleRoot(opts) {
         `(posted_at=${onChain.postedAt}, claims_started=${onChain.claimsStarted})`);
     return { hash: sent.hash, status: confirmed.status, ledger: confirmed.ledger };
 }
+/**
+ * Dry-run counterpart of {@link relayCycleRoot}: runs the same oracle
+ * self-verification, loads the same relay account and builds the same
+ * `post_cycle_root(cycle_id, root, total_amount)` transaction — then only
+ * simulates it. Nothing is signed or submitted, so no root is posted on-chain.
+ *
+ * Returns the simulated resource fee so operators can see what a real relay
+ * would cost. Throws {@link RelayError} if the simulation fails (e.g. the
+ * contract would reject the call — a re-post, a non-increasing cycle id, a
+ * wrong oracle) or needs archived state restored first: a simulation that
+ * would not submit cleanly is never reported as a success.
+ */
+async function simulateCycleRoot(opts) {
+    const tx = await buildPostCycleRootTx(opts);
+    let simulation;
+    try {
+        simulation = await opts.server.simulateTransaction(tx);
+    }
+    catch (err) {
+        throw new RelayError(`post_cycle_root simulation failed: ${describeRelayError(err)}`, { cause: err });
+    }
+    if (api/* Api */.j.isSimulationError(simulation)) {
+        throw new RelayError(`post_cycle_root simulation failed: ${simulation.error}; a real relay would be rejected`);
+    }
+    if (api/* Api */.j.isSimulationRestore(simulation)) {
+        throw new RelayError(`post_cycle_root simulation needs archived ledger entries restored first ` +
+            `(restore resource fee ${simulation.restorePreamble.minResourceFee} stroops); ` +
+            `restore the vault's state before relaying`);
+    }
+    const minResourceFee = simulation.minResourceFee;
+    if (!/^\d+$/.test(minResourceFee)) {
+        throw new RelayError(`post_cycle_root simulation returned an unusable resource fee: '${minResourceFee}'`);
+    }
+    return {
+        minResourceFee,
+        estimatedFee: (BigInt(transaction_builder/* BASE_FEE */.hJ) + BigInt(minResourceFee)).toString(),
+        latestLedger: simulation.latestLedger,
+    };
+}
+/**
+ * Validates the inputs, verifies the oracle identity (before any RPC call),
+ * loads the relay account and builds the unsigned `post_cycle_root`
+ * transaction. Shared by the real relay and the dry-run simulation so both
+ * exercise exactly the same transaction.
+ */
+async function buildPostCycleRootTx(opts) {
+    const { server, vault, keypair, expectedOracleAccount, networkPassphrase, cycleId, root, totalAmount } = opts;
+    if (root.length !== 32) {
+        throw new RelayError(`merkle root must be exactly 32 bytes, got ${root.length}`);
+    }
+    // Oracle self-verification — before any RPC call. A mismatch means the
+    // configured ORACLE_SECRET_KEY does not belong to the registered oracle
+    // account; relaying anyway would post a root the contract's oracle-gate
+    // would reject (or, worse, sign with an unintended identity). Fail loudly.
+    const actualOracle = keypair.publicKey();
+    if (actualOracle !== expectedOracleAccount) {
+        throw new RelayError(`oracle identity mismatch: ORACLE_SECRET_KEY resolves to ${actualOracle}, ` +
+            `but the registry's oracleAccount is ${expectedOracleAccount}; refusing to relay`);
+    }
+    const account = await loadRelayAccount(server, actualOracle, networkPassphrase);
+    return new transaction_builder/* TransactionBuilder */.Qc(account, { fee: transaction_builder/* BASE_FEE */.hJ, networkPassphrase })
+        .addOperation(vault.call('post_cycle_root', scvU64(cycleId), 
+    // Explicit Bytes(32) — the same value assertRootArgPinned() re-reads
+    // from the envelope before relayCycleRoot() signs it.
+    sc_val/* ScVal */.wq.scvBytes(root), scvI128(totalAmount)))
+        .setTimeout(transaction_builder/* TimeoutInfinite */.KU)
+        .build();
+}
+/**
+ * Loads the relay account's sequence number. An account that does not exist
+ * on the ledger is the classic "oracle account was never funded" setup
+ * mistake: the SDK reports it as an opaque `Account not found: G...`, so it is
+ * translated into a message that says what to do about it.
+ */
+async function loadRelayAccount(server, pubkey, networkPassphrase) {
+    try {
+        return await server.getAccount(pubkey);
+    }
+    catch (err) {
+        if (isAccountNotFound(err)) {
+            const network = describeNetwork(networkPassphrase);
+            const friendbot = networkPassphrase === Networks.TESTNET
+                ? ` (testnet: https://friendbot.stellar.org/?addr=${pubkey})`
+                : '';
+            throw new RelayError(`relay account ${pubkey} does not exist on ${network}: fund it with XLM${friendbot} ` +
+                `so it can pay transaction fees, then re-run`, { cause: err });
+        }
+        throw new RelayError(`cannot load relay account ${pubkey} from Soroban RPC: ${describeRelayError(err)}`, { cause: err });
+    }
+}
+function isAccountNotFound(err) {
+    return /account not found/i.test(describeRelayError(err));
+}
+function describeNetwork(networkPassphrase) {
+    if (networkPassphrase === Networks.TESTNET)
+        return 'testnet';
+    if (networkPassphrase === Networks.PUBLIC)
+        return 'mainnet';
+    return `the network '${networkPassphrase}'`;
+}
 function describeRelayError(err) {
     return err instanceof Error ? err.message : String(err);
 }
 
+;// CONCATENATED MODULE: external "node:child_process"
+const external_node_child_process_namespaceObject = __WEBPACK_EXTERNAL_createRequire(import.meta.url)("node:child_process");
 ;// CONCATENATED MODULE: ./src/scanner.ts
 
 
+
+/** Registries a committed `.npmrc` may point at without a finding. */
+const DEFAULT_ALLOWED_REGISTRY_HOSTS = [
+    'registry.npmjs.org',
+    'registry.yarnpkg.com',
+    'npm.pkg.github.com',
+];
+/**
+ * Files whose contents are expected to be full of hashes (integrity
+ * checksums), so entropy detection is skipped for them.
+ */
+const ENTROPY_SKIP_FILES = new Set([
+    'package-lock.json',
+    'npm-shrinkwrap.json',
+    'yarn.lock',
+    'pnpm-lock.yaml',
+    'Cargo.lock',
+    'go.sum',
+]);
 const DEFAULT_IGNORE = [
     '.git/',
     'node_modules/',
@@ -104861,6 +105561,7 @@ const DEFAULT_IGNORE = [
     'target/',
     'src/scanner.ts',
     'test/scanner.test.ts',
+    'test/scanner-extensions.test.ts',
     'test/fixtures/',
 ];
 const SCAN_RULES = [
@@ -104937,6 +105638,18 @@ const SCAN_RULES = [
         pattern: /\b(?:require|import)\s*\(\s*['"]https?:\/\//,
     },
     {
+        // exec/execFile/spawn (and their *Sync forms) called with a command built
+        // by interpolation — a template literal containing `${...}` or a string
+        // concatenated with `+` — and `shell: true` on the same line. The shell
+        // re-parses the interpolated value, so untrusted input becomes commands.
+        // The template branch uses a lookahead plus a single `[^`]*` run so
+        // matching stays linear on long lines.
+        id: 'shell-injection',
+        severity: 'high',
+        message: 'child_process call with shell: true and an interpolated command (command injection)',
+        pattern: /\b(?:exec|execFile|spawn)(?:Sync)?\s*\(\s*(?:`(?=[^`]*\$\{)[^`]*`|['"][^'"]*['"]\s*\+)[^\n]*?\bshell\s*:\s*true\b/,
+    },
+    {
         id: 'bidi-control',
         severity: 'medium',
         message: 'Unicode bidirectional control character can hide code',
@@ -104949,6 +105662,100 @@ const SCAN_RULES = [
         pattern: /\b(?:password|passwd|api[_-]?key|secret[_-]?key|access[_-]?token)\s*[:=]\s*['"][^'"]{8,}['"]/i,
     },
 ];
+/** Shannon entropy of a string, in bits per character. */
+function shannonEntropy(value) {
+    if (value.length === 0)
+        return 0;
+    const counts = new Map();
+    for (const ch of value)
+        counts.set(ch, (counts.get(ch) ?? 0) + 1);
+    let entropy = 0;
+    for (const count of counts.values()) {
+        const p = count / value.length;
+        entropy -= p * Math.log2(p);
+    }
+    return entropy;
+}
+const HEX_TOKEN = /^[0-9a-fA-F]+$/;
+// '/' is deliberately excluded so URL paths split into short segments.
+const BASE64_TOKEN = /[A-Za-z0-9+_-]{32,}={0,2}/g;
+/** Minimum entropy (bits/char) for a base64-ish token of 32+ chars. */
+const BASE64_ENTROPY_THRESHOLD = 4.5;
+/**
+ * Hex blobs look identical to hashes (commit SHAs, WASM/Merkle digests), so
+ * they are only flagged on a line that also names a credential.
+ */
+const HEX_MIN_LENGTH = 32;
+const HEX_ENTROPY_THRESHOLD = 3.0;
+const CREDENTIAL_KEYWORD = /(?:secret|passw(?:or)?d|api[_-]?key|private[_-]?key|token|credential|auth)/i;
+/**
+ * Returns the first long, random-looking base64 or hex token on a line, or
+ * undefined. Credentials that match no fixed token pattern are still
+ * statistically random; plain identifiers, words, and paths are not.
+ */
+function findHighEntropyToken(line) {
+    BASE64_TOKEN.lastIndex = 0;
+    let match;
+    while ((match = BASE64_TOKEN.exec(line)) !== null) {
+        const token = match[0].replace(/=+$/, '');
+        if (HEX_TOKEN.test(token)) {
+            if (token.length >= HEX_MIN_LENGTH &&
+                CREDENTIAL_KEYWORD.test(line) &&
+                shannonEntropy(token) >= HEX_ENTROPY_THRESHOLD) {
+                return token;
+            }
+            continue;
+        }
+        // Require mixed character classes so long identifiers/paths do not match.
+        const classes = Number(/[a-z]/.test(token)) + Number(/[A-Z]/.test(token)) + Number(/[0-9]/.test(token));
+        if (classes < 3)
+            continue;
+        if (shannonEntropy(token) >= BASE64_ENTROPY_THRESHOLD)
+            return token;
+    }
+    return undefined;
+}
+const NPMRC_REGISTRY_LINE = /^\s*(?:@[^:\s]+:)?registry\s*=\s*(\S+)/i;
+/**
+ * Flags `.npmrc` registry overrides that point at a host outside the
+ * allowlist: a committed `.npmrc` silently redirects every `npm install`.
+ */
+function scanNpmrc(file, content, allowedHosts = DEFAULT_ALLOWED_REGISTRY_HOSTS) {
+    const allowed = new Set(allowedHosts.map((h) => h.toLowerCase()));
+    const findings = [];
+    const lines = content.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        if (/^\s*[#;]/.test(line))
+            continue;
+        const match = NPMRC_REGISTRY_LINE.exec(line);
+        if (!match)
+            continue;
+        let host;
+        try {
+            host = new URL(match[1]).hostname.toLowerCase();
+        }
+        catch {
+            host = '';
+        }
+        if (host !== '' && allowed.has(host))
+            continue;
+        findings.push({
+            file,
+            line: i + 1,
+            rule: 'npmrc-unknown-registry',
+            severity: 'high',
+            message: host
+                ? `.npmrc registry override points to unknown host "${host}"`
+                : '.npmrc registry override is not a valid URL',
+            snippet: snippetOf(line),
+        });
+    }
+    return findings;
+}
+function isNpmrc(file) {
+    return (0,external_node_path_namespaceObject.basename)(file) === '.npmrc';
+}
 function snippetOf(line) {
     const trimmed = line.trim();
     return trimmed.length > 160 ? `${trimmed.slice(0, 157)}...` : trimmed;
@@ -104967,6 +105774,7 @@ function scanText(file, content, options = {}) {
     const maxScanMs = options.maxScanMsPerFile ?? 1_000;
     const now = options.now ?? Date.now;
     const deadline = now() + maxScanMs;
+    const checkEntropy = (options.entropy ?? true) && !ENTROPY_SKIP_FILES.has((0,external_node_path_namespaceObject.basename)(file));
     const findings = [];
     const lines = content.split(/\r?\n/);
     for (let i = 0; i < lines.length; i++) {
@@ -105009,7 +105817,22 @@ function scanText(file, content, options = {}) {
                 snippet: snippetOf(line),
             });
         }
+        if (checkEntropy) {
+            const token = findHighEntropyToken(line);
+            if (token !== undefined) {
+                findings.push({
+                    file,
+                    line: i + 1,
+                    rule: 'high-entropy-string',
+                    severity: 'medium',
+                    message: `High-entropy string (${token.length} chars) may be a hardcoded credential`,
+                    snippet: snippetOf(line),
+                });
+            }
+        }
     }
+    if (isNpmrc(file))
+        findings.push(...scanNpmrc(file, content, options.allowedRegistryHosts));
     return findings;
 }
 function isIgnored(relPath, ignores) {
@@ -105050,11 +105873,94 @@ function scanDirectory(rootDir, options = {}) {
     walk(rootDir);
     return findings;
 }
+/**
+ * Parses `git log -p --unified=0` output into the lines each commit added,
+ * keyed by commit and file with their new-file line numbers.
+ */
+function parseGitLogPatch(output) {
+    const chunks = [];
+    let commit = '';
+    let current;
+    let nextLine = 0;
+    for (const raw of output.split('\n')) {
+        const commitMatch = /^commit ([0-9a-f]{7,64})\b/.exec(raw);
+        if (commitMatch) {
+            commit = commitMatch[1];
+            current = undefined;
+            continue;
+        }
+        if (raw.startsWith('diff --git ')) {
+            current = undefined;
+            continue;
+        }
+        if (raw.startsWith('+++ ')) {
+            const path = raw.slice(4);
+            if (path === '/dev/null') {
+                current = undefined;
+                continue;
+            }
+            current = { commit, file: path.replace(/^b\//, ''), lines: [] };
+            chunks.push(current);
+            continue;
+        }
+        const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(raw);
+        if (hunk) {
+            nextLine = Number(hunk[1]);
+            continue;
+        }
+        if (current && raw.startsWith('+')) {
+            current.lines.push({ line: nextLine, text: raw.slice(1) });
+            nextLine++;
+        }
+    }
+    return chunks;
+}
+/**
+ * Scans every line ever added in git history, so a secret that was committed
+ * and later deleted is still reported. Each finding carries the commit that
+ * introduced it. Ignored paths and the usual bounds apply.
+ */
+function scanGitHistory(repoDir, options = {}) {
+    const ignores = [...DEFAULT_IGNORE, ...(options.ignore ?? [])];
+    const output = execFileSync('git', [
+        '-C',
+        repoDir,
+        'log',
+        '-p',
+        '--no-color',
+        '--no-ext-diff',
+        '--no-renames',
+        '--unified=0',
+        '--format=commit %H',
+        options.range ?? '--all',
+    ], { encoding: 'utf8', maxBuffer: options.maxBuffer ?? 256 * 1024 * 1024 });
+    const findings = [];
+    const seen = new Set();
+    // git log is newest-first; walk oldest-first so each leak is reported once,
+    // at the commit that introduced it.
+    for (const chunk of parseGitLogPatch(output).reverse()) {
+        if (isIgnored(chunk.file, ignores))
+            continue;
+        for (const { line, text } of chunk.lines) {
+            if (text.includes('\u0000'))
+                continue;
+            for (const finding of scanText(chunk.file, text, options)) {
+                const key = `${finding.file}\u0000${finding.rule}\u0000${text.trim()}`;
+                if (seen.has(key))
+                    continue;
+                seen.add(key);
+                findings.push({ ...finding, line, commit: chunk.commit });
+            }
+        }
+    }
+    return findings;
+}
 function isBlocking(finding) {
     return finding.severity === 'high' || finding.severity === 'critical';
 }
 function formatFinding(finding) {
-    return `${finding.file}:${finding.line} [${finding.severity}] ${finding.rule}: ${finding.message}`;
+    const at = finding.commit ? ` (commit ${finding.commit.slice(0, 12)})` : '';
+    return `${finding.file}:${finding.line}${at} [${finding.severity}] ${finding.rule}: ${finding.message}`;
 }
 /** Escapes a value for safe inclusion in a markdown table cell. */
 function escapeTableCell(value) {
@@ -105095,8 +106001,6 @@ function renderFindingsSummaryMarkdown(findings, maxRows = 50) {
 
 
 
-
-
 /**
  * Orchestrator:
  *   1. Validate inputs + contributor registry (fail loudly on any malformed entry).
@@ -105109,9 +106013,12 @@ function renderFindingsSummaryMarkdown(findings, maxRows = 50) {
  *      closing keyword qualifies.
  *   4. Compute payouts (floor formula over issue counts), dust remainder,
  *      Merkle root.
- *   5. Write the manifest to manifests/cycle-<id>.json as the audit trail.
+ *   5. Write the manifest to manifests/cycle-<id>.json as the audit trail —
+ *      refusing to rewrite an existing manifest with different content.
  *   6. Unless dry-run: relay post_cycle_root via Soroban RPC and confirm it
- *      landed; print the tx to the job summary.
+ *      landed; print the tx to the job summary. With simulate_relay, steps 2-5
+ *      run against the chain exactly as in a real run, but post_cycle_root is
+ *      only simulated (success + resource fee reported) and never submitted.
  */
 class ActionError extends Error {
     constructor(message, options) {
@@ -105148,12 +106055,14 @@ function parseSince(input) {
 async function main() {
     const poolAmount = parseStroops(getInput('cycle_pool_amount', { required: true }).trim(), 'cycle_pool_amount');
     const dryRun = getBooleanInput('dry_run');
+    const simulateRelay = getBooleanInput('simulate_relay');
     const configPath = getInput('config_path') || '.github/splitstream.yml';
     const manifestDir = getInput('manifest_dir') || 'manifests';
     const rpcUrlInput = getInput('rpc_url');
     const cycleIdInput = getInput('cycle_id');
     const sinceInput = getInput('since');
     const malwareScan = getInput('malware_scan').trim() !== 'false';
+    const maxFee = parseStroops(getInput('max_fee').trim() || DEFAULT_MAX_FEE.toString(), 'max_fee');
     const excludeAuthorsInput = getInput('exclude_authors');
     const excludedAuthors = excludeAuthorsInput
         .split(',')
@@ -105162,6 +106071,10 @@ async function main() {
     const githubToken = (external_node_process_default()).env.GITHUB_TOKEN;
     if (githubToken === undefined || githubToken === '') {
         throw new ActionError('GITHUB_TOKEN environment variable is required');
+    }
+    if (dryRun && simulateRelay) {
+        throw new ActionError('dry_run and simulate_relay cannot both be true: dry_run skips every RPC call, ' +
+            'simulate_relay needs them to simulate post_cycle_root; pick one');
     }
     const oracleSecret = (external_node_process_default()).env.ORACLE_SECRET_KEY;
     if (!dryRun && (oracleSecret === undefined || oracleSecret === '')) {
@@ -105179,7 +106092,7 @@ async function main() {
         }
         const blocking = findings.filter(isBlocking);
         if ((external_node_process_default()).env.GITHUB_STEP_SUMMARY) {
-            await summary.addRaw(renderFindingsSummaryMarkdown(findings), true).write();
+            await summary_summary.addRaw(renderFindingsSummaryMarkdown(findings), true).write();
         }
         if (blocking.length > 0) {
             throw new ActionError(`malware scan failed with ${blocking.length} high/critical finding(s); ` +
@@ -105193,10 +106106,17 @@ async function main() {
     // --- registry (fail loudly on malformed entries; never skip) ---
     const registry = loadRegistry(configPath);
     info(`registry OK: ${registry.contributors.length} contributor(s), ${registry.repos.length} repo(s), network=${registry.network}`);
+    // --- relay context (never constructed during dry-run) ---
+    const relayContext = createRelayContextForRun({
+        dryRun,
+        rpcUrlInput,
+        network: registry.network,
+        vaultContract: registry.vaultContract,
+        oracleSecret,
+    });
     // --- cycle boundary ---
     let cycleId;
     let sinceIso;
-    let relayContext;
     if (dryRun) {
         if (sinceInput === '')
             throw new ActionError('`since` input is required in dry-run mode');
@@ -105204,14 +106124,20 @@ async function main() {
             throw new ActionError('`cycle_id` input is required in dry-run mode');
         sinceIso = parseSince(sinceInput);
         cycleId = parseCycleId(cycleIdInput);
+        // Even a dry run must not start before the last committed boundary:
+        // that window overlaps the previous cycle and could double-count PRs.
+        assertNonOverlappingCycleWindow(sinceIso, readLastManifestWindow(manifestDir));
         info(`dry-run: cycle #${cycleId}, window since ${sinceIso} (no on-chain queries)`);
     }
     else {
-        const rpcUrl = rpcUrlInput || defaultRpcUrl(registry.network);
-        const server = new rpc_server/* RpcServer */.vO(rpcUrl);
-        const vault = new contract/* Contract */.N(registry.vaultContract);
-        const keypair = base_keypair/* Keypair */.A.fromSecret(oracleSecret);
+        const { server, vault, keypair, rpcUrl } = relayContext;
         const manifestWindow = readLastManifestWindow(manifestDir);
+        if (sinceInput !== '') {
+            // The audit trail defines the boundary, but an explicitly supplied
+            // `since` that precedes it signals an overlapping window — fail loudly
+            // instead of silently ignoring it.
+            assertNonOverlappingCycleWindow(parseSince(sinceInput), manifestWindow);
+        }
         if (manifestWindow !== null) {
             // The committed audit trail is the source of truth: the contract has no
             // "latest cycle" call, so chain state cannot define the window.
@@ -105254,14 +106180,23 @@ async function main() {
             sinceIso = parseSince(sinceInput);
             cycleId = parseCycleId(cycleIdInput);
         }
-        relayContext = { server, vault, keypair };
     }
     // --- ingestion + issue counts ---
     const octokit = getOctokit(githubToken);
-    const { contributions, mergedPrCount, warnings } = await ingestCycle(octokit, registry.repos, sinceIso);
+    const { contributions, mergedPrCount, revertedPrs, warnings } = await ingestCycle(octokit, registry.repos, sinceIso);
     for (const warning of warnings)
         core_warning(warning);
     info(`ingested ${mergedPrCount} merged PR(s) in window; ${contributions.length} (PR, issue) contribution(s) with closing references`);
+    if (revertedPrs.length > 0) {
+        // Counts are never reduced by a revert — the policy is documented in
+        // docs/how-it-works.md and src/counts.ts. Surface every revert loudly so
+        // the decision to leave the count in place is visible in the run log.
+        core_warning(`revert PR(s) merged in this window — per policy a revert never un-counts the issues it undoes; ` +
+            `counts below are unchanged (see docs/how-it-works.md):`);
+        for (const pr of revertedPrs) {
+            core_warning(`  - ${pr.owner}/${pr.repo}#${pr.number} by ${pr.author} ("${pr.title}")`);
+        }
+    }
     const { countsByGithub, unregistered, excluded, warnings: countWarnings } = countIssuesByContributor(contributions, registry, { excludedAuthors });
     for (const warning of countWarnings)
         core_warning(warning);
@@ -105277,6 +106212,11 @@ async function main() {
         }
     }
     info(`issues counted: ${[...countsByGithub.entries()].map(([g, c]) => `${g}=${c}`).join(', ') || '(none)'}`);
+    // Structured output for tooling and summaries: sorted, deduplicated list of
+    // PR authors who closed issues but are not in the registry. Always set — an
+    // empty array when every author is registered — alongside the warning logs
+    // emitted above.
+    setOutput('unregistered_contributors', serializeUnregisteredContributors(unregistered));
     // --- payouts + manifest + merkle ---
     const payouts = computePayouts(countsByGithub, registry, poolAmount);
     const merkle = merkle_buildMerkleRoot(payouts.entries.map((entry) => ({ stellar: entry.stellar, amount: BigInt(entry.amount) })));
@@ -105290,17 +106230,22 @@ async function main() {
         merkleRoot: merkleRootHex,
         merkle,
     });
-    const manifestPath = (0,external_node_path_namespaceObject.join)(manifestDir, dryRun ? `cycle-${cycleId}.dry-run.json` : `cycle-${cycleId}.json`);
-    (0,external_node_fs_namespaceObject.mkdirSync)(manifestDir, { recursive: true });
-    (0,external_node_fs_namespaceObject.writeFileSync)(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
-    info(`wrote distribution manifest to ${manifestPath}`);
+    // A simulated relay posts nothing on-chain, so its manifest must never be
+    // mistaken for the audit trail: it gets the same never-counted .dry-run name.
+    const postsRoot = !dryRun && !simulateRelay;
+    const { path: manifestPath, wrote } = writeManifestFile({ manifestDir, manifest, dryRun: !postsRoot });
+    info(wrote
+        ? `wrote distribution manifest to ${manifestPath}`
+        : `manifest ${manifestPath} already matches the computed distribution; audit trail left untouched`);
     info(`pool=${manifest.poolAmount} stroops, totalIssuesClosed=${manifest.totalIssuesClosed}, ` +
         `dustRemainder=${manifest.dustRemainder} stroops (left in vault), merkleRoot=${merkleRootHex}`);
+    info(buildManifestSummaryMarkdown(manifest, { manifestPath, dryRun: !postsRoot }));
     setOutput('cycle_id', String(cycleId));
     setOutput('manifest_path', manifestPath);
     setOutput('merkle_root', merkleRootHex);
     setOutput('dust_remainder', manifest.dustRemainder);
-    setOutput('dry_run', String(dryRun));
+    setOutput('dry_run', String(!postsRoot));
+    setOutput('relay_simulated', String(simulateRelay));
     // --- relay (skip in dry-run) ---
     if (dryRun) {
         info('dry_run=true: skipping on-chain relay — manifest and Merkle root computed only');
@@ -105308,6 +106253,37 @@ async function main() {
     }
     const { server, vault, keypair } = relayContext;
     const totalAmount = payouts.entries.reduce((sum, entry) => sum + BigInt(entry.amount), 0n);
+    if (simulateRelay) {
+        const simulation = await simulateCycleRoot({
+            server,
+            vault,
+            keypair,
+            expectedOracleAccount: registry.oracleAccount,
+            networkPassphrase: networkPassphrase(registry.network),
+            cycleId,
+            root: merkle.root,
+            totalAmount,
+        });
+        info(`simulate_relay=true: post_cycle_root(${cycleId}) simulation succeeded — NOT submitted, nothing posted on-chain ` +
+            `(minResourceFee=${simulation.minResourceFee} stroops, estimatedFee=${simulation.estimatedFee} stroops, ` +
+            `latestLedger=${simulation.latestLedger})`);
+        setOutput('simulated_resource_fee', simulation.minResourceFee);
+        await summary_summary
+            .addHeading('Relay simulated (not submitted)')
+            .addTable([
+            ['cycle', 'total_amount', 'min resource fee', 'estimated fee', 'latest ledger'],
+            [
+                String(cycleId),
+                totalAmount.toString(),
+                simulation.minResourceFee,
+                simulation.estimatedFee,
+                String(simulation.latestLedger),
+            ],
+        ])
+            .addRaw(`Merkle root: \`${merkleRootHex}\` — manifest: \`${manifestPath}\` (not committed)`)
+            .write();
+        return;
+    }
     const feeBumpSecret = (external_node_process_default()).env.FEE_BUMP_SECRET_KEY;
     const feeBumpKeypair = feeBumpSecret !== undefined && feeBumpSecret !== '' ? base_keypair/* Keypair */.A.fromSecret(feeBumpSecret) : undefined;
     const relayResult = await relayCycleRoot({
@@ -105320,16 +106296,46 @@ async function main() {
         root: merkle.root,
         totalAmount,
         feeBumpKeypair,
+        maxFee,
     });
     info(`relayed merkle root on-chain: tx=${relayResult.hash} status=${relayResult.status} ledger=${relayResult.ledger}`);
-    await summary
+    const summary = summary_summary
         .addHeading('Cycle closed on-chain')
         .addTable([
         ['cycle', 'tx hash', 'status', 'ledger'],
         [String(cycleId), relayResult.hash, relayResult.status, String(relayResult.ledger)],
     ])
-        .addRaw(`Merkle root: \`${merkleRootHex}\` — manifest: \`${manifestPath}\``)
-        .write();
+        .addRaw(buildManifestSummaryMarkdown(manifest, { manifestPath, dryRun }));
+    if (unregistered.length > 0) {
+        summary
+            .addHeading('Unregistered PR authors (not paid)')
+            .addTable([
+            ['github', 'issues closed', 'repos'],
+            ...unregistered.map((entry) => [
+                entry.github,
+                String(entry.issues),
+                entry.repos.join(', '),
+            ]),
+        ])
+            .addRaw('Add them to the registry before the next cycle to be paid.');
+    }
+    const uniqueWarnings = deduplicateWarnings(warnings);
+    if (uniqueWarnings.length > 0) {
+        summary.addHeading('Ingestion warnings').addList(uniqueWarnings);
+    }
+    await summary.write();
+}
+/** Deduplicates ingestion warning strings while preserving first-seen order. */
+function deduplicateWarnings(warnings) {
+    const seen = new Set();
+    const unique = [];
+    for (const warning of warnings) {
+        if (!seen.has(warning)) {
+            seen.add(warning);
+            unique.push(warning);
+        }
+    }
+    return unique;
 }
 async function run() {
     try {
@@ -105343,3 +106349,5 @@ async function run() {
 }
 void run();
 
+var __webpack_exports__deduplicateWarnings = __webpack_exports__.G;
+export { __webpack_exports__deduplicateWarnings as deduplicateWarnings };
