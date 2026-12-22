@@ -72,9 +72,13 @@ export interface MerkleLeaf {
   amount: bigint;
 }
 
+function hashOrderedPair(left: Buffer, right: Buffer): Buffer {
+  return createHash('sha256').update(Buffer.concat([left, right])).digest();
+}
+
 function hashSortedPair(a: Buffer, b: Buffer): Buffer {
   const [lo, hi] = Buffer.compare(a, b) <= 0 ? [a, b] : [b, a];
-  return createHash('sha256').update(Buffer.concat([lo, hi])).digest();
+  return hashOrderedPair(lo, hi);
 }
 
 export interface MerkleTree {
@@ -100,6 +104,10 @@ export interface MerkleTree {
  * Cost is O(n log n) with O(1) work per comparison: public keys are decoded
  * exactly once, before the sort, never inside the comparator (a comparator
  * that decodes re-verifies strkey checksums O(n log n) times).
+ *
+ * Duplicate payout addresses are rejected: two leaves for one address would
+ * make the address's leaf ambiguous (a claim could pick either amount), and the
+ * contract credits a pull-payment balance per proof, not per address.
  */
 export function buildMerkleRoot(entries: MerkleLeaf[]): MerkleTree {
   if (entries.length === 0) {
@@ -113,11 +121,19 @@ export function buildMerkleRoot(entries: MerkleLeaf[]): MerkleTree {
       }
       return { entry, key: Buffer.from(StrKey.decodeEd25519PublicKey(entry.stellar)) };
     })
-    .sort((a, b) => Buffer.compare(a.key, b.key))
-    .map(({ entry }) => entry);
+    .sort((a, b) => Buffer.compare(a.key, b.key));
+
+  for (let i = 1; i < sorted.length; i += 1) {
+    if (sorted[i]!.key.equals(sorted[i - 1]!.key)) {
+      throw new MerkleError(
+        `duplicate stellar address in payout leaves: '${sorted[i]!.entry.stellar}'; ` +
+          `each contributor must have a unique payout address`,
+      );
+    }
+  }
 
   let hashCount = 0;
-  let level = sorted.map((entry) => {
+  let level = sorted.map(({ entry }) => {
     hashCount += 1;
     return leafHash(entry.stellar, entry.amount);
   });
@@ -140,4 +156,157 @@ export function buildMerkleRoot(entries: MerkleLeaf[]): MerkleTree {
   }
 
   return { root: level[0]!, leaves: levels[0]!, levels, hashCount };
+}
+
+/**
+ * Extracts the bottom-up sorted-pair Merkle proof (sibling hashes) for a
+ * `(stellarPubkey, amount)` leaf from a tree built by {@link buildMerkleRoot}.
+ *
+ * Matches `contracts/vault/src/merkle.rs::verify_proof`: at each level where
+ * the node has a sibling, that sibling is appended; an odd promoted node adds
+ * no sibling at that level.
+ */
+export function getMerkleProof(
+  tree: MerkleTree,
+  stellarPubkey: string,
+  amount: bigint,
+): Buffer[] {
+  const target = leafHash(stellarPubkey, amount);
+  let idx = tree.leaves.findIndex((leaf) => leaf.equals(target));
+  if (idx === -1) {
+    throw new MerkleError(
+      `leaf for (${stellarPubkey}, ${amount}) is not present in the Merkle tree`,
+    );
+  }
+
+  const proof: Buffer[] = [];
+  for (let levelIdx = 0; levelIdx < tree.levels.length - 1; levelIdx++) {
+    const level = tree.levels[levelIdx]!;
+    const siblingIdx = idx % 2 === 0 ? idx + 1 : idx - 1;
+    if (siblingIdx < level.length) {
+      proof.push(level[siblingIdx]!);
+    }
+    idx = Math.floor(idx / 2);
+  }
+  return proof;
+}
+
+/**
+ * Verifies a sorted-pair Merkle proof for `(stellarPubkey, amount)` against
+ * `root`, mirroring `contracts/vault/src/merkle.rs::verify_proof`.
+ */
+export function verifyMerkleProof(
+  stellarPubkey: string,
+  amount: bigint,
+  proof: readonly Buffer[],
+  root: Buffer,
+): boolean {
+  let hash = leafHash(stellarPubkey, amount);
+  for (const sibling of proof) {
+    hash = hashSortedPair(hash, sibling);
+  }
+  return hash.equals(root);
+}
+
+/** Which side of a pair a sibling sits on. `'left'` folds as sha256(sibling || hash). */
+export type MerkleDirection = 'left' | 'right';
+
+export interface MerkleProof {
+  /** Hash of the proven leaf. */
+  leaf: Buffer;
+  /** Index of the leaf in the tree's ascending-pubkey leaf order. */
+  leafIndex: number;
+  /** Sibling hashes from the leaf's level up to the root, bottom-up. */
+  siblings: Buffer[];
+  /** Side of each sibling, parallel to `siblings`. */
+  directions: MerkleDirection[];
+  /** Root the proof folds to. */
+  root: Buffer;
+}
+
+/**
+ * Sibling path for the leaf at `index`, matching the proof format the contract
+ * verifies (`credit_claim(contributor, cycle_id, amount, proof)` takes a plain
+ * `Vec<BytesN<32>>` of siblings).
+ *
+ * `directions` records where each sibling sits relative to the running hash
+ * (`'left'` => sha256(sibling || hash)). The contract's verifier does not need
+ * them — it concatenates every pair in ascending byte order, and the sorted-pair
+ * construction makes both folds identical — but consumers that verify without
+ * sorting can fold in the recorded order.
+ *
+ * A promoted odd node has no sibling at its level, so that level contributes
+ * neither a sibling nor a direction.
+ */
+export function merkleProofForIndex(tree: MerkleTree, index: number): MerkleProof {
+  if (!Number.isInteger(index) || index < 0 || index >= tree.leaves.length) {
+    throw new MerkleError(
+      `leaf index out of range: ${index} (tree has ${tree.leaves.length} leaf/leaves)`,
+    );
+  }
+
+  const siblings: Buffer[] = [];
+  const directions: MerkleDirection[] = [];
+  let position = index;
+  for (let depth = 0; depth < tree.levels.length - 1; depth += 1) {
+    const level = tree.levels[depth]!;
+    const sibling = level[position % 2 === 0 ? position + 1 : position - 1];
+    if (sibling !== undefined) {
+      const current = level[position]!;
+      siblings.push(sibling);
+      directions.push(Buffer.compare(sibling, current) <= 0 ? 'left' : 'right');
+    }
+    position = Math.floor(position / 2);
+  }
+
+  return { leaf: tree.leaves[index]!, leafIndex: index, siblings, directions, root: tree.root };
+}
+
+/**
+ * Builds the tree over `entries` and returns the proof for one contributor's
+ * leaf. The amount is optional when the address appears exactly once (it must);
+ * supply it to assert the exact `(address, amount)` pair being proven.
+ *
+ * Throws {@link MerkleError} when the address is absent from the entries, when
+ * the supplied amount does not match, or when the tree itself is invalid
+ * (duplicate addresses, zero entries).
+ */
+export function buildMerkleProof(
+  entries: MerkleLeaf[],
+  stellar: string,
+  amount?: bigint,
+): MerkleProof {
+  const tree = buildMerkleRoot(entries);
+  const target = amount === undefined
+    ? entries.find((entry) => entry.stellar === stellar)
+    : { stellar, amount };
+  if (target === undefined) {
+    throw new MerkleError(`leaf not found in the tree: '${stellar}' has no payout entry`);
+  }
+
+  const leaf = leafHash(target.stellar, target.amount);
+  const index = tree.leaves.findIndex((node) => node.equals(leaf));
+  if (index === -1) {
+    throw new MerkleError(
+      `leaf not found in the tree: no payout entry for '${stellar}' with amount ${target.amount}`,
+    );
+  }
+  return merkleProofForIndex(tree, index);
+}
+
+/**
+ * Folds `proof` bottom-up using its recorded directions and compares the result
+ * with `root` (default: the proof's own root). Direction-sensitive on purpose —
+ * it is the check that the sibling path and its directions are consistent.
+ */
+export function verifyMerkleProofPath(proof: MerkleProof, root: Buffer = proof.root): boolean {
+  if (proof.siblings.length !== proof.directions.length) return false;
+  let hash = proof.leaf;
+  for (const [i, sibling] of proof.siblings.entries()) {
+    hash =
+      proof.directions[i] === 'left'
+        ? hashOrderedPair(sibling, hash)
+        : hashOrderedPair(hash, sibling);
+  }
+  return hash.equals(root);
 }

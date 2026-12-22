@@ -86611,6 +86611,11 @@ function includes(array, value) {
 /************************************************************************/
 var __webpack_exports__ = {};
 
+// EXPORTS
+__nccwpck_require__.d(__webpack_exports__, {
+  G: () => (/* binding */ deduplicateWarnings)
+});
+
 ;// CONCATENATED MODULE: external "os"
 const external_os_namespaceObject = __WEBPACK_EXTERNAL_createRequire(import.meta.url)("os");
 ;// CONCATENATED MODULE: ./node_modules/@actions/core/lib/utils.js
@@ -88007,7 +88012,7 @@ const _summary = new Summary();
  * @deprecated use `core.summary`
  */
 const markdownSummary = (/* unused pure expression or super */ null && (_summary));
-const summary = _summary;
+const summary_summary = _summary;
 //# sourceMappingURL=summary.js.map
 ;// CONCATENATED MODULE: ./node_modules/@actions/core/lib/path-utils.js
 
@@ -94435,19 +94440,13 @@ function getOctokit(token, options, ...additionalPlugins) {
     return new GitHubWithPlugins(getOctokitOptions(token, options));
 }
 //# sourceMappingURL=github.js.map
-;// CONCATENATED MODULE: external "node:fs"
-const external_node_fs_namespaceObject = __WEBPACK_EXTERNAL_createRequire(import.meta.url)("node:fs");
-;// CONCATENATED MODULE: external "node:path"
-const external_node_path_namespaceObject = __WEBPACK_EXTERNAL_createRequire(import.meta.url)("node:path");
 ;// CONCATENATED MODULE: external "node:process"
 const external_node_process_namespaceObject = __WEBPACK_EXTERNAL_createRequire(import.meta.url)("node:process");
 var external_node_process_default = /*#__PURE__*/__nccwpck_require__.n(external_node_process_namespaceObject);
-// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/rpc/server.js + 6 modules
-var rpc_server = __nccwpck_require__(9812);
-// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/contract.js
-var contract = __nccwpck_require__(453);
 // EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/keypair.js + 2 modules
 var base_keypair = __nccwpck_require__(8477);
+;// CONCATENATED MODULE: external "node:fs"
+const external_node_fs_namespaceObject = __WEBPACK_EXTERNAL_createRequire(import.meta.url)("node:fs");
 // EXTERNAL MODULE: ./node_modules/yaml/dist/index.js
 var dist = __nccwpck_require__(8815);
 ;// CONCATENATED MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/network.js
@@ -103797,15 +103796,182 @@ class IngestError extends Error {
  * resolve/resolves/resolved, followed by #<issue-number>. Issue references are
  * only ever matched inside the PR's own repo — cross-repo refs like
  * `owner/repo#123` are not (GitHub only auto-closes same-repo issues).
+ *
+ * The regex is deliberately permissive about what sits between the keyword and
+ * the `#`: GitHub accepts any whitespace (including newlines) and colons, and
+ * the keyword may be surrounded by punctuation or formatting. It also accepts
+ * markdown link forms such as `fixes [#linked issue](https://.../123)`.
  */
-const CLOSING_KEYWORD_RE = /\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)\s+#(\d+)\b/gi;
+const CLOSING_KEYWORD_RE = /\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)\b[\s:,.:;-]*(?:#|\/(?:issues|pulls)\/)(\d+)\b/gi;
+/** Character used for removed content so matches cannot cross an ignored region. */
+const IGNORED_MARKER = '\u0000';
+/** Replaces each character with `filler` while preserving line breaks. */
+function replacePreservingNewlines(value, filler) {
+    return value.replace(/[^\r\n]/g, filler);
+}
+/** Returns true when a line contains only spaces, tabs, or a trailing carriage return. */
+function isBlankLine(line) {
+    return /^[ \t\r]*$/.test(line);
+}
+/**
+ * Returns true when an unquoted line starts a block that ends a blockquote
+ * paragraph, so it must not be treated as a lazy continuation line.
+ */
+function startsQuoteEndingBlock(line) {
+    const content = line.endsWith('\r') ? line.slice(0, -1) : line;
+    return (/^ {0,3}(?:#{1,6}(?:[ \t]|$)|<!--|(?:[-+*]|\d{1,9}[.)])[ \t]+)/.test(content) ||
+        /^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/.test(content));
+}
+/** Returns true when the line after `newlineIndex` is blank. */
+function blankLineFollows(body, newlineIndex) {
+    let j = newlineIndex + 1;
+    while (j < body.length) {
+        const c = body.charAt(j);
+        if (c === '\r' || c === ' ' || c === '\t') {
+            j += 1;
+            continue;
+        }
+        return c === '\n';
+    }
+    return true;
+}
+/**
+ * Removes quoted examples, fenced code blocks, inline code spans, and HTML
+ * comments before closing keywords are matched. Code, quotes, and attached
+ * comments become a non-whitespace marker (line breaks stay) so matches cannot
+ * cross them. Comments next to existing whitespace keep that whitespace.
+ */
+function stripIgnoredMarkdown(body) {
+    let result = '';
+    let i = 0;
+    let fence = null;
+    let inBlockquote = false;
+    while (i < body.length) {
+        const lineStart = i === 0 || body.charAt(i - 1) === '\n';
+        if (fence !== null) {
+            let lineEnd = body.indexOf('\n', i);
+            if (lineEnd === -1)
+                lineEnd = body.length;
+            const line = body.slice(i, lineEnd);
+            result += replacePreservingNewlines(line, IGNORED_MARKER);
+            const matchLine = line.endsWith('\r') ? line.slice(0, -1) : line;
+            const closing = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(matchLine);
+            if (closing !== null) {
+                const run = closing[1] ?? '';
+                if (run.charAt(0) === fence.char && run.length >= fence.length)
+                    fence = null;
+            }
+            if (lineEnd < body.length) {
+                result += '\n';
+                i = lineEnd + 1;
+            }
+            else {
+                i = lineEnd;
+            }
+            continue;
+        }
+        if (lineStart) {
+            let lineEnd = body.indexOf('\n', i);
+            if (lineEnd === -1)
+                lineEnd = body.length;
+            const line = body.slice(i, lineEnd);
+            const content = line.endsWith('\r') ? line.slice(0, -1) : line;
+            if (isBlankLine(line)) {
+                inBlockquote = false;
+                result += line;
+                result += lineEnd < body.length ? '\n' : '';
+                i = lineEnd < body.length ? lineEnd + 1 : lineEnd;
+                continue;
+            }
+            if (/^ {0,3}>/.test(content)) {
+                inBlockquote = !/^ {0,3}>[ \t]*$/.test(content);
+                result += replacePreservingNewlines(line, IGNORED_MARKER);
+                result += lineEnd < body.length ? '\n' : '';
+                i = lineEnd < body.length ? lineEnd + 1 : lineEnd;
+                continue;
+            }
+            const opening = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(content);
+            if (opening !== null) {
+                const run = opening[1] ?? '';
+                const info = opening[2] ?? '';
+                if (run.charAt(0) !== '`' || !info.includes('`')) {
+                    inBlockquote = false;
+                    result += replacePreservingNewlines(line, IGNORED_MARKER);
+                    result += lineEnd < body.length ? '\n' : '';
+                    i = lineEnd < body.length ? lineEnd + 1 : lineEnd;
+                    fence = { char: run.charAt(0), length: run.length };
+                    continue;
+                }
+            }
+            if (inBlockquote) {
+                if (!startsQuoteEndingBlock(content)) {
+                    result += replacePreservingNewlines(line, IGNORED_MARKER);
+                    result += lineEnd < body.length ? '\n' : '';
+                    i = lineEnd < body.length ? lineEnd + 1 : lineEnd;
+                    continue;
+                }
+                inBlockquote = false;
+            }
+        }
+        if (body.startsWith('<!--', i)) {
+            const closingIndex = body.indexOf('-->', i + 4);
+            const end = closingIndex === -1 ? body.length : closingIndex + 3;
+            const before = i > 0 ? body.charAt(i - 1) : '';
+            const after = end < body.length ? body.charAt(end) : '';
+            const keepWhitespace = before === '' || after === '' || /\s/.test(before) || /\s/.test(after);
+            result += replacePreservingNewlines(body.slice(i, end), keepWhitespace ? ' ' : IGNORED_MARKER);
+            i = end;
+            continue;
+        }
+        if (body.charAt(i) === '`') {
+            let runLength = 1;
+            while (body.charAt(i + runLength) === '`')
+                runLength += 1;
+            let search = i + runLength;
+            let closingIndex = -1;
+            while (search < body.length) {
+                if (body.charAt(search) === '\n' && blankLineFollows(body, search))
+                    break;
+                if (body.charAt(search) !== '`') {
+                    search += 1;
+                    continue;
+                }
+                let closingLength = 1;
+                while (body.charAt(search + closingLength) === '`')
+                    closingLength += 1;
+                if (closingLength === runLength) {
+                    closingIndex = search;
+                    break;
+                }
+                search += closingLength;
+            }
+            if (closingIndex === -1) {
+                result += body.slice(i, i + runLength);
+                i += runLength;
+            }
+            else {
+                result += replacePreservingNewlines(body.slice(i, closingIndex + runLength), IGNORED_MARKER);
+                i = closingIndex + runLength;
+            }
+            continue;
+        }
+        result += body.charAt(i);
+        i += 1;
+    }
+    return result;
+}
+/**
+ * Extracts closing references from prose, ignoring quoted examples, fenced code
+ * blocks, inline code spans, and HTML comments.
+ */
 function extractClosingIssueRefs(body) {
     if (body === null || body === '')
         return [];
+    const cleaned = stripIgnoredMarkdown(body);
     const refs = new Set();
     CLOSING_KEYWORD_RE.lastIndex = 0;
     let match;
-    while ((match = CLOSING_KEYWORD_RE.exec(body)) !== null) {
+    while ((match = CLOSING_KEYWORD_RE.exec(cleaned)) !== null) {
         refs.add(Number(match[1]));
     }
     return [...refs];
@@ -103828,7 +103994,7 @@ async function findMergedPullRequests(octokit, repos, sinceIso) {
     const warnings = [];
     // The window is half-open — [since, now) — and the boundary is decided on
     // parsed epochs, never on the raw strings. `since` is operator-supplied and is
-    // only validated through Date.parse, which accepts shapes (a "+02:00" offset,
+    // only validated through Date.parse, which accepts shapes (a +02:00 offset,
     // a date-only value) that do not sort lexicographically alongside GitHub's
     // canonical `YYYY-MM-DDTHH:MM:SSZ` merged_at values. Comparing them as strings
     // silently drops in-window PRs, which understates totalIssuesClosed and so
@@ -103837,18 +104003,107 @@ async function findMergedPullRequests(octokit, repos, sinceIso) {
     if (Number.isNaN(sinceMs)) {
         throw new IngestError(`cycle window boundary is not a valid ISO 8601 timestamp: '${sinceIso}'`);
     }
-    for (const { owner, name: repo } of repos) {
-        let results;
-        try {
-            results = await octokit.paginate(octokit.rest.pulls.list, {
-                owner,
-                repo,
-                state: 'closed',
-                per_page: 100,
-            });
+    for (const { owner: rawOwner, name: rawRepo } of repos) {
+        let owner = rawOwner;
+        let repo = rawRepo;
+        if (typeof octokit.rest.repos?.get === 'function') {
+            try {
+                const { data: repoData } = await octokit.rest.repos.get({ owner: rawOwner, repo: rawRepo });
+                if (repoData?.owner?.login && repoData?.name) {
+                    if (repoData.owner.login !== rawOwner || repoData.name !== rawRepo) {
+                        warnings.push(`repository ${rawOwner}/${rawRepo} moved to ${repoData.owner.login}/${repoData.name}; using canonical location`);
+                        owner = repoData.owner.login;
+                        repo = repoData.name;
+                    }
+                }
+            }
+            catch (err) {
+                const status = err?.status;
+                if (status === 404) {
+                    throw new IngestError(`repository ${rawOwner}/${rawRepo} was not found (deleted or transferred without redirect)`, { cause: err });
+                }
+                throw new IngestError(`failed to resolve repository ${rawOwner}/${rawRepo}: ${describeError(err)}`, { cause: err });
+            }
         }
-        catch (err) {
-            throw new IngestError(`failed to list closed PRs for ${owner}/${repo}: ${describeError(err)}`, { cause: err });
+        // GitHub's list endpoint cannot filter by merged_at, so narrow the crawl
+        // by ordering: sort by updated_at descending and stop paging once a whole
+        // page was last updated before the window. That is safe because merging
+        // updates a PR, so merged_at <= updated_at — a PR merged inside the
+        // window cannot appear on a page where every updated_at predates it. The
+        // exact merged_at >= since filter below still decides inclusion.
+        const results = [];
+        if (typeof octokit.graphql === 'function') {
+            const query = `
+        query($q: String!, $cursor: String) {
+          search(query: $q, type: ISSUE, first: 100, after: $cursor) {
+            pageInfo { hasNextPage endCursor }
+            nodes {
+              ... on PullRequest {
+                number
+                title
+                body
+                mergedAt
+                updatedAt
+                author { login }
+              }
+            }
+          }
+        }
+      `;
+            try {
+                let cursor = null;
+                for (;;) {
+                    const res = await octokit.graphql(query, {
+                        q: `repo:${owner}/${repo} is:pr is:merged merged:>=${sinceIso}`,
+                        cursor,
+                    });
+                    for (const node of res.search.nodes) {
+                        if (!node || typeof node.number !== 'number')
+                            continue;
+                        results.push({
+                            number: node.number,
+                            title: node.title,
+                            body: node.body ?? null,
+                            merged_at: node.mergedAt,
+                            updated_at: node.updatedAt,
+                            user: node.author ? { login: node.author.login } : null,
+                        });
+                    }
+                    if (!res.search.pageInfo.hasNextPage || !res.search.pageInfo.endCursor)
+                        break;
+                    cursor = res.search.pageInfo.endCursor;
+                }
+            }
+            catch (err) {
+                throw new IngestError(`failed to search merged PRs via GraphQL for ${owner}/${repo}: ${describeError(err)}`, { cause: err });
+            }
+        }
+        else {
+            try {
+                for (let page = 1;; page++) {
+                    const { data } = await octokit.rest.pulls.list({
+                        owner,
+                        repo,
+                        state: 'closed',
+                        sort: 'updated',
+                        direction: 'desc',
+                        per_page: 100,
+                        page,
+                    });
+                    results.push(...data);
+                    if (data.length < 100)
+                        break;
+                    const pagePredatesWindow = data.every((pr) => {
+                        const updatedMs = Date.parse(pr.updated_at);
+                        return !Number.isNaN(updatedMs) && updatedMs < sinceMs;
+                    });
+                    if (pagePredatesWindow)
+                        break;
+                }
+            }
+            catch (err) {
+                throw new IngestError(`failed to list closed PRs for ${owner}/${repo}: ${describeError(err)}`, { cause: err });
+            }
         }
         for (const pr of results) {
             if (pr.merged_at === null)
@@ -103865,6 +104120,21 @@ async function findMergedPullRequests(octokit, repos, sinceIso) {
                 warnings.push(`PR #${pr.number} in ${owner}/${repo} has no author; skipped`);
                 continue;
             }
+            const updatedAt = pr.updated_at ?? null;
+            let bodyEditedAt = null;
+            if (updatedAt !== null) {
+                const updatedAtMs = Date.parse(updatedAt);
+                if (Number.isNaN(updatedAtMs)) {
+                    warnings.push(`PR #${pr.number} in ${owner}/${repo} has an unparseable updated_at '${updatedAt}'; ` +
+                        `post-merge edit detection skipped`);
+                }
+                else if (updatedAtMs > mergedAtMs) {
+                    bodyEditedAt = updatedAt;
+                    warnings.push(`PR #${pr.number} in ${owner}/${repo} was updated after merge at ${updatedAt} ` +
+                        `(merged_at ${pr.merged_at}); its body may have been edited post-merge and changed ` +
+                        `closing references — verify before payout`);
+                }
+            }
             prs.push({
                 owner,
                 repo,
@@ -103873,9 +104143,22 @@ async function findMergedPullRequests(octokit, repos, sinceIso) {
                 author,
                 mergedAt: pr.merged_at,
                 body: pr.body ?? null,
+                updatedAt,
+                bodyEditedAt,
             });
         }
     }
+    // Deterministic merged-time order: cycle-level dedup credits the first
+    // merged PR that closed an issue, so cross-repo iteration order must not
+    // decide attribution. Tie-break on owner/repo/number for stability.
+    prs.sort((a, b) => {
+        const byTime = Date.parse(a.mergedAt) - Date.parse(b.mergedAt);
+        if (byTime !== 0)
+            return byTime;
+        const ka = `${a.owner}/${a.repo}#${a.number}`;
+        const kb = `${b.owner}/${b.repo}#${b.number}`;
+        return ka < kb ? -1 : ka > kb ? 1 : 0;
+    });
     return { prs, warnings };
 }
 async function ingestCycle(octokit, repos, sinceIso) {
@@ -103909,166 +104192,100 @@ async function ingestCycle(octokit, repos, sinceIso) {
 
 ;// CONCATENATED MODULE: ./src/counts.ts
 
-function countIssuesByContributor(contributions, registry) {
-    const totals = new Map();
+/** Serialized `unregistered_contributors` action output (deterministic JSON array). */
+function serializeUnregisteredContributors(unregistered) {
+    return JSON.stringify(unregistered);
+}
+function normalizeHandle(handle) {
+    return handle.trim().replace(/^@/, '').toLowerCase();
+}
+function countIssuesByContributor(contributions, registry, options = {}) {
+    // Grouped by lowercased GitHub login so mixed-case spellings of one handle
+    // aggregate into one contributor instead of splitting into separate entries.
+    const buckets = new Map();
+    // Issues already counted this cycle, regardless of author — a close-reopen-
+    // re-close sequence adds nothing beyond the first close.
+    const seenIssues = new Set();
+    const excludedHandles = new Set();
+    if (options.excludedAuthors !== undefined) {
+        for (const raw of options.excludedAuthors) {
+            const normalized = normalizeHandle(raw);
+            if (normalized !== '')
+                excludedHandles.add(normalized);
+        }
+    }
     for (const contribution of contributions) {
         // Distinctness is per (owner, repo, issueNumber) — issue numbers are only
         // unique within a repo.
         const issueKey = `${contribution.owner}/${contribution.repo}#${contribution.issueNumber}`;
-        const entry = totals.get(contribution.prAuthor) ?? {
-            issues: new Set(),
-            repos: new Set(),
-        };
-        entry.issues.add(issueKey);
-        entry.repos.add(`${contribution.owner}/${contribution.repo}`);
-        totals.set(contribution.prAuthor, entry);
+        if (seenIssues.has(issueKey))
+            continue; // already counted this cycle (incl. reopen/re-close)
+        seenIssues.add(issueKey);
+        const loginKey = contribution.prAuthor.toLowerCase();
+        const repoKey = `${contribution.owner}/${contribution.repo}`;
+        const existing = buckets.get(loginKey);
+        if (existing !== undefined) {
+            existing.issues.add(issueKey);
+            existing.repos.add(repoKey);
+            continue;
+        }
+        const contributor = findContributor(registry, contribution.prAuthor);
+        buckets.set(loginKey, {
+            display: contributor?.github ?? contribution.prAuthor,
+            registered: contributor !== undefined,
+            issues: new Set([issueKey]),
+            repos: new Set([repoKey]),
+        });
     }
     const countsByGithub = new Map();
     const unregistered = [];
-    for (const [handle, { issues, repos }] of totals) {
-        const contributor = findContributor(registry, handle);
-        if (contributor === undefined) {
-            unregistered.push({ github: handle, issues: issues.size, repos: [...repos] });
+    const excluded = [];
+    for (const bucket of buckets.values()) {
+        const repos = [...bucket.repos].sort();
+        if (excludedHandles.has(normalizeHandle(bucket.display))) {
+            excluded.push({
+                github: bucket.display,
+                issues: bucket.issues.size,
+                repos,
+            });
             continue;
         }
-        const current = countsByGithub.get(contributor.github) ?? 0;
-        countsByGithub.set(contributor.github, current + issues.size);
-    }
-    return { countsByGithub, unregistered };
-}
-
-;// CONCATENATED MODULE: ./src/manifest.ts
-
-
-
-/**
- * Issue-count -> payout computation. The formula is FROZEN (shared contract
- * with splitstream-core and splitstream-sdk-cli):
- *
- *   contributor_amount = floor(cycle_pool_amount * contributor_issues_closed / total_issues_closed_this_cycle)
- *
- * A qualifying issue is any issue closed via a merged PR containing a
- * recognized closing keyword — no label of any kind is required. `cycle_pool_amount`
- * is an explicit workflow input in stroops (never inferred). The
- * integer-division remainder is never silently dropped and never redistributed:
- * it is recorded as `dustRemainder` and left in the vault for a future reserve
- * sweep. All monetary amounts are decimal strings end-to-end — BigInt only at
- * the point of use, never JS number.
- */
-class ManifestError extends Error {
-    constructor(message, options) {
-        super(message, options);
-        this.name = 'ManifestError';
-    }
-}
-function computePayouts(issuesByGithub, registry, poolAmount) {
-    if (poolAmount <= 0n) {
-        throw new ManifestError(`cycle_pool_amount must be a positive integer (stroops), got ${poolAmount}`);
-    }
-    const totalIssuesClosed = [...issuesByGithub.values()].reduce((sum, count) => sum + count, 0);
-    if (totalIssuesClosed <= 0) {
-        throw new ManifestError('no issues were closed this cycle; refusing to compute a distribution over a zero-issue cycle');
-    }
-    const entries = [];
-    for (const [github, issuesClosed] of issuesByGithub) {
-        const contributor = findContributor(registry, github);
-        if (contributor === undefined) {
-            // countIssuesByContributor() guarantees membership; reaching this is a bug, fail loudly.
-            throw new ManifestError(`internal error: contributor '${github}' has closed issues but is missing from the registry`);
+        if (!bucket.registered) {
+            unregistered.push({
+                github: bucket.display,
+                issues: bucket.issues.size,
+                repos,
+            });
+            continue;
         }
-        const amount = (poolAmount * BigInt(issuesClosed)) / BigInt(totalIssuesClosed); // floor
-        entries.push({
-            github: contributor.github,
-            stellar: contributor.stellar,
-            issuesClosed,
-            amount: amount.toString(),
-        });
+        countsByGithub.set(bucket.display, bucket.issues.size);
     }
-    // Deterministic review order: most issues closed first, then handle.
-    entries.sort((a, b) => b.issuesClosed - a.issuesClosed || a.github.localeCompare(b.github));
-    const totalDistributed = entries.reduce((sum, entry) => sum + BigInt(entry.amount), 0n);
-    const dustRemainder = poolAmount - totalDistributed;
-    return {
-        entries,
-        totalIssuesClosed,
-        totalDistributed: totalDistributed.toString(),
-        dustRemainder: dustRemainder.toString(),
-    };
-}
-/**
- * Finds the last posted cycle from this repo's committed audit trail
- * (`manifests/cycle-<id>.json`), which is the source of truth for the next
- * cycle's window — the deployed contract cannot enumerate cycles.
- *
- * Returns `null` when no manifest exists yet (cycle 0 — the caller falls back
- * to the `since`/`cycle_id` workflow inputs). Throws on a corrupt audit trail
- * (unreadable directory, malformed JSON, missing `generatedAt`, or a filename
- * whose `<id>` disagrees with the manifest's `cycleId`) — never guesses.
- */
-function readLastManifestWindow(manifestDir) {
-    let entries;
-    try {
-        entries = (0,external_node_fs_namespaceObject.readdirSync)(manifestDir, { withFileTypes: true });
-    }
-    catch (err) {
-        if (err.code === 'ENOENT') {
-            return null; // no audit trail yet — this is cycle 0
-        }
-        throw new ManifestError(`cannot read manifest directory '${manifestDir}': ${describeError(err)}`, { cause: err });
-    }
-    // cycle-<id>.json only — dry-run artifacts (cycle-<id>.dry-run.json) never count.
-    const ids = entries
-        .filter((entry) => entry.isFile())
-        .map((entry) => /^cycle-(\d+)\.json$/.exec(entry.name))
-        .filter((match) => match !== null)
-        .map((match) => Number(match[1]))
-        .filter((id) => Number.isSafeInteger(id));
-    if (ids.length === 0)
-        return null;
-    const lastCycleId = Math.max(...ids);
-    const path = (0,external_node_path_namespaceObject.join)(manifestDir, `cycle-${lastCycleId}.json`);
-    let raw;
-    try {
-        raw = (0,external_node_fs_namespaceObject.readFileSync)(path, 'utf8');
-    }
-    catch (err) {
-        throw new ManifestError(`cannot read committed manifest '${path}': ${describeError(err)}`, {
-            cause: err,
-        });
-    }
-    let parsed;
-    try {
-        parsed = JSON.parse(raw);
-    }
-    catch (err) {
-        throw new ManifestError(`committed manifest '${path}' is not valid JSON: ${describeError(err)}`, {
-            cause: err,
-        });
-    }
-    const cycleId = parsed.cycleId;
-    if (cycleId !== lastCycleId) {
-        throw new ManifestError(`committed manifest '${path}' has cycleId=${cycleId}; filename and content disagree`);
-    }
-    const generatedAt = parsed.generatedAt;
-    if (typeof generatedAt !== 'string' || Number.isNaN(Date.parse(generatedAt))) {
-        throw new ManifestError(`committed manifest '${path}' is missing a valid generatedAt timestamp`);
-    }
-    return { cycleId: lastCycleId, generatedAt };
-}
-function buildManifest(opts) {
-    return {
-        cycleId: opts.cycleId,
-        generatedAt: opts.generatedAt ?? new Date().toISOString(),
-        poolAmount: opts.poolAmount,
-        totalIssuesClosed: opts.totalIssuesClosed,
-        entries: opts.entries,
-        dustRemainder: opts.dustRemainder,
-        merkleRoot: opts.merkleRoot,
-    };
+    // Deterministic output for tooling and summaries: unregistered authors are
+    // deduplicated (one entry per case-insensitive login) and sorted by handle;
+    // each entry's repos are sorted. Display casing is not lowercased/mutated.
+    unregistered.sort((a, b) => {
+        const la = a.github.toLowerCase();
+        const lb = b.github.toLowerCase();
+        if (la !== lb)
+            return la < lb ? -1 : 1;
+        return a.github < b.github ? -1 : a.github > b.github ? 1 : 0;
+    });
+    excluded.sort((a, b) => {
+        const la = normalizeHandle(a.github);
+        const lb = normalizeHandle(b.github);
+        if (la !== lb)
+            return la < lb ? -1 : 1;
+        return a.github < b.github ? -1 : a.github > b.github ? 1 : 0;
+    });
+    return { countsByGithub, unregistered, excluded };
 }
 
 // EXTERNAL MODULE: external "node:crypto"
 var external_node_crypto_ = __nccwpck_require__(7598);
+;// CONCATENATED MODULE: external "node:path"
+const external_node_path_namespaceObject = __WEBPACK_EXTERNAL_createRequire(import.meta.url)("node:path");
+// EXTERNAL MODULE: external "node:util"
+var external_node_util_ = __nccwpck_require__(7975);
 // EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/generated/sc-val.js + 4 modules
 var sc_val = __nccwpck_require__(8497);
 // EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/generated/int128-parts.js
@@ -104106,7 +104323,7 @@ var sc_address = __nccwpck_require__(3309);
  * hashing; an odd node is promoted to the next level unchanged. This must match
  * the verification algorithm in the contract's merkle.rs.
  */
-class MerkleError extends Error {
+class merkle_MerkleError extends Error {
     constructor(message, options) {
         super(message, options);
         this.name = 'MerkleError';
@@ -104117,7 +104334,7 @@ const I128_MAX = 2n ** 127n - 1n;
 /** ScVal encoding of a signed 128-bit amount (stroops), byte-identical to soroban-sdk's `i128.to_xdr()`. */
 function scvI128(amount) {
     if (amount < I128_MIN || amount > I128_MAX) {
-        throw new MerkleError(`amount out of i128 range: ${amount}`);
+        throw new merkle_MerkleError(`amount out of i128 range: ${amount}`);
     }
     const hi = BigInt.asIntN(64, amount >> 64n);
     const lo = amount & 0xffffffffffffffffn;
@@ -104126,7 +104343,7 @@ function scvI128(amount) {
 /** ScVal encoding of an ed25519 address, byte-identical to soroban-sdk's `Address.to_xdr()`. */
 function addressScVal(stellarPubkey) {
     if (!strkey/* StrKey */.L8.isValidEd25519PublicKey(stellarPubkey)) {
-        throw new MerkleError(`invalid stellar public key: '${stellarPubkey}'`);
+        throw new merkle_MerkleError(`invalid stellar public key: '${stellarPubkey}'`);
     }
     const pkBytes = strkey/* StrKey */.L8.decodeEd25519PublicKey(stellarPubkey);
     const publicKey = public_key/* PublicKey */.J.publicKeyTypeEd25519(pkBytes);
@@ -104141,9 +104358,12 @@ function leafPayload(stellarPubkey, amount) {
 function leafHash(stellarPubkey, amount) {
     return (0,external_node_crypto_.createHash)('sha256').update(leafPayload(stellarPubkey, amount)).digest();
 }
+function hashOrderedPair(left, right) {
+    return (0,external_node_crypto_.createHash)('sha256').update(Buffer.concat([left, right])).digest();
+}
 function hashSortedPair(a, b) {
     const [lo, hi] = Buffer.compare(a, b) <= 0 ? [a, b] : [b, a];
-    return (0,external_node_crypto_.createHash)('sha256').update(Buffer.concat([lo, hi])).digest();
+    return hashOrderedPair(lo, hi);
 }
 /**
  * Builds the sorted-pair Merkle tree over the payout leaves.
@@ -104155,22 +104375,31 @@ function hashSortedPair(a, b) {
  * Cost is O(n log n) with O(1) work per comparison: public keys are decoded
  * exactly once, before the sort, never inside the comparator (a comparator
  * that decodes re-verifies strkey checksums O(n log n) times).
+ *
+ * Duplicate payout addresses are rejected: two leaves for one address would
+ * make the address's leaf ambiguous (a claim could pick either amount), and the
+ * contract credits a pull-payment balance per proof, not per address.
  */
-function buildMerkleRoot(entries) {
+function merkle_buildMerkleRoot(entries) {
     if (entries.length === 0) {
-        throw new MerkleError('cannot build a Merkle tree from zero leaves');
+        throw new merkle_MerkleError('cannot build a Merkle tree from zero leaves');
     }
     const sorted = entries
         .map((entry) => {
         if (!strkey/* StrKey */.L8.isValidEd25519PublicKey(entry.stellar)) {
-            throw new MerkleError(`invalid stellar public key: '${entry.stellar}'`);
+            throw new merkle_MerkleError(`invalid stellar public key: '${entry.stellar}'`);
         }
         return { entry, key: Buffer.from(strkey/* StrKey */.L8.decodeEd25519PublicKey(entry.stellar)) };
     })
-        .sort((a, b) => Buffer.compare(a.key, b.key))
-        .map(({ entry }) => entry);
+        .sort((a, b) => Buffer.compare(a.key, b.key));
+    for (let i = 1; i < sorted.length; i += 1) {
+        if (sorted[i].key.equals(sorted[i - 1].key)) {
+            throw new merkle_MerkleError(`duplicate stellar address in payout leaves: '${sorted[i].entry.stellar}'; ` +
+                `each contributor must have a unique payout address`);
+        }
+    }
     let hashCount = 0;
-    let level = sorted.map((entry) => {
+    let level = sorted.map(({ entry }) => {
         hashCount += 1;
         return leafHash(entry.stellar, entry.amount);
     });
@@ -104193,7 +104422,552 @@ function buildMerkleRoot(entries) {
     }
     return { root: level[0], leaves: levels[0], levels, hashCount };
 }
+/**
+ * Extracts the bottom-up sorted-pair Merkle proof (sibling hashes) for a
+ * `(stellarPubkey, amount)` leaf from a tree built by {@link buildMerkleRoot}.
+ *
+ * Matches `contracts/vault/src/merkle.rs::verify_proof`: at each level where
+ * the node has a sibling, that sibling is appended; an odd promoted node adds
+ * no sibling at that level.
+ */
+function getMerkleProof(tree, stellarPubkey, amount) {
+    const target = leafHash(stellarPubkey, amount);
+    let idx = tree.leaves.findIndex((leaf) => leaf.equals(target));
+    if (idx === -1) {
+        throw new merkle_MerkleError(`leaf for (${stellarPubkey}, ${amount}) is not present in the Merkle tree`);
+    }
+    const proof = [];
+    for (let levelIdx = 0; levelIdx < tree.levels.length - 1; levelIdx++) {
+        const level = tree.levels[levelIdx];
+        const siblingIdx = idx % 2 === 0 ? idx + 1 : idx - 1;
+        if (siblingIdx < level.length) {
+            proof.push(level[siblingIdx]);
+        }
+        idx = Math.floor(idx / 2);
+    }
+    return proof;
+}
+/**
+ * Verifies a sorted-pair Merkle proof for `(stellarPubkey, amount)` against
+ * `root`, mirroring `contracts/vault/src/merkle.rs::verify_proof`.
+ */
+function verifyMerkleProof(stellarPubkey, amount, proof, root) {
+    let hash = leafHash(stellarPubkey, amount);
+    for (const sibling of proof) {
+        hash = hashSortedPair(hash, sibling);
+    }
+    return hash.equals(root);
+}
+/**
+ * Sibling path for the leaf at `index`, matching the proof format the contract
+ * verifies (`credit_claim(contributor, cycle_id, amount, proof)` takes a plain
+ * `Vec<BytesN<32>>` of siblings).
+ *
+ * `directions` records where each sibling sits relative to the running hash
+ * (`'left'` => sha256(sibling || hash)). The contract's verifier does not need
+ * them — it concatenates every pair in ascending byte order, and the sorted-pair
+ * construction makes both folds identical — but consumers that verify without
+ * sorting can fold in the recorded order.
+ *
+ * A promoted odd node has no sibling at its level, so that level contributes
+ * neither a sibling nor a direction.
+ */
+function merkleProofForIndex(tree, index) {
+    if (!Number.isInteger(index) || index < 0 || index >= tree.leaves.length) {
+        throw new merkle_MerkleError(`leaf index out of range: ${index} (tree has ${tree.leaves.length} leaf/leaves)`);
+    }
+    const siblings = [];
+    const directions = [];
+    let position = index;
+    for (let depth = 0; depth < tree.levels.length - 1; depth += 1) {
+        const level = tree.levels[depth];
+        const sibling = level[position % 2 === 0 ? position + 1 : position - 1];
+        if (sibling !== undefined) {
+            const current = level[position];
+            siblings.push(sibling);
+            directions.push(Buffer.compare(sibling, current) <= 0 ? 'left' : 'right');
+        }
+        position = Math.floor(position / 2);
+    }
+    return { leaf: tree.leaves[index], leafIndex: index, siblings, directions, root: tree.root };
+}
+/**
+ * Builds the tree over `entries` and returns the proof for one contributor's
+ * leaf. The amount is optional when the address appears exactly once (it must);
+ * supply it to assert the exact `(address, amount)` pair being proven.
+ *
+ * Throws {@link MerkleError} when the address is absent from the entries, when
+ * the supplied amount does not match, or when the tree itself is invalid
+ * (duplicate addresses, zero entries).
+ */
+function buildMerkleProof(entries, stellar, amount) {
+    const tree = merkle_buildMerkleRoot(entries);
+    const target = amount === undefined
+        ? entries.find((entry) => entry.stellar === stellar)
+        : { stellar, amount };
+    if (target === undefined) {
+        throw new merkle_MerkleError(`leaf not found in the tree: '${stellar}' has no payout entry`);
+    }
+    const leaf = leafHash(target.stellar, target.amount);
+    const index = tree.leaves.findIndex((node) => node.equals(leaf));
+    if (index === -1) {
+        throw new merkle_MerkleError(`leaf not found in the tree: no payout entry for '${stellar}' with amount ${target.amount}`);
+    }
+    return merkleProofForIndex(tree, index);
+}
+/**
+ * Folds `proof` bottom-up using its recorded directions and compares the result
+ * with `root` (default: the proof's own root). Direction-sensitive on purpose —
+ * it is the check that the sibling path and its directions are consistent.
+ */
+function verifyMerkleProofPath(proof, root = proof.root) {
+    if (proof.siblings.length !== proof.directions.length)
+        return false;
+    let hash = proof.leaf;
+    for (const [i, sibling] of proof.siblings.entries()) {
+        hash =
+            proof.directions[i] === 'left'
+                ? hashOrderedPair(sibling, hash)
+                : hashOrderedPair(hash, sibling);
+    }
+    return hash.equals(root);
+}
 
+;// CONCATENATED MODULE: ./src/manifest.ts
+
+
+
+
+
+
+/**
+ * Issue-count -> payout computation. The formula is FROZEN (shared contract
+ * with splitstream-core and splitstream-sdk-cli):
+ *
+ *   contributor_amount = floor(cycle_pool_amount * contributor_issues_closed / total_issues_closed_this_cycle)
+ *
+ * A qualifying issue is any issue closed via a merged PR containing a
+ * recognized closing keyword — no label of any kind is required. `cycle_pool_amount`
+ * is an explicit workflow input in stroops (never inferred). The
+ * integer-division remainder is never silently dropped and never redistributed:
+ * it is recorded as `dustRemainder` and left in the vault for a future reserve
+ * sweep. All monetary amounts are decimal strings end-to-end — BigInt only at
+ * the point of use, never JS number.
+ */
+class ManifestError extends Error {
+    constructor(message, options) {
+        super(message, options);
+        this.name = 'ManifestError';
+    }
+}
+/**
+ * Manifest format version. Version 1 is the initial versioned distribution
+ * manifest format. Bump this integer when the manifest JSON shape or the
+ * meaning of any field changes in a way consumers must distinguish. New
+ * manifests written by buildManifest() always carry this version.
+ */
+const MANIFEST_FORMAT_VERSION = 1;
+function computePayouts(issuesByGithub, registry, poolAmount) {
+    if (poolAmount <= 0n) {
+        throw new ManifestError(`cycle_pool_amount must be a positive integer (stroops), got ${poolAmount}`);
+    }
+    const totalIssuesClosed = [...issuesByGithub.values()].reduce((sum, count) => sum + count, 0);
+    if (totalIssuesClosed <= 0) {
+        throw new ManifestError('no issues were closed this cycle; refusing to compute a distribution over a zero-issue cycle');
+    }
+    const entries = [];
+    for (const [github, issuesClosed] of issuesByGithub) {
+        const contributor = findContributor(registry, github);
+        if (contributor === undefined) {
+            // countIssuesByContributor() guarantees membership; reaching this is a bug, fail loudly.
+            throw new ManifestError(`internal error: contributor '${github}' has closed issues but is missing from the registry`);
+        }
+        const amount = (poolAmount * BigInt(issuesClosed)) / BigInt(totalIssuesClosed); // floor
+        entries.push({
+            github: contributor.github,
+            stellar: contributor.stellar,
+            issuesClosed,
+            amount: amount.toString(),
+        });
+    }
+    // Deterministic review order: most issues closed first, then handle.
+    entries.sort((a, b) => b.issuesClosed - a.issuesClosed || a.github.localeCompare(b.github));
+    assertUniquePayoutAddresses(entries);
+    const totalDistributed = entries.reduce((sum, entry) => sum + BigInt(entry.amount), 0n);
+    const dustRemainder = poolAmount - totalDistributed;
+    return {
+        entries,
+        totalIssuesClosed,
+        totalDistributed: totalDistributed.toString(),
+        dustRemainder: dustRemainder.toString(),
+    };
+}
+/**
+ * Rejects payout entries that share a Stellar address. Two entries for one
+ * address would put two leaves for the same payee in the tree, making that
+ * payee's claim ambiguous; the registry's duplicate-handle check cannot catch
+ * it because two GitHub handles can (mistakenly) point at one wallet.
+ *
+ * Addresses are compared case-insensitively: strkeys are uppercase base32, so a
+ * case-only difference is the same account.
+ */
+function assertUniquePayoutAddresses(entries) {
+    const ownerByAddress = new Map();
+    for (const entry of entries) {
+        const key = entry.stellar.toUpperCase();
+        const owner = ownerByAddress.get(key);
+        if (owner !== undefined) {
+            throw new ManifestError(`duplicate stellar address in payout entries: '${entry.stellar}' is assigned to both ` +
+                `'${owner}' and '${entry.github}'; each contributor must have a distinct payout address`);
+        }
+        ownerByAddress.set(key, entry.github);
+    }
+}
+/** Reads and parses one manifest file, failing loudly with its path on any problem. */
+function readManifestJson(path) {
+    let raw;
+    try {
+        raw = (0,external_node_fs_namespaceObject.readFileSync)(path, 'utf8');
+    }
+    catch (err) {
+        throw new ManifestError(`cannot read committed manifest '${path}': ${describeError(err)}`, {
+            cause: err,
+        });
+    }
+    try {
+        return JSON.parse(raw);
+    }
+    catch (err) {
+        throw new ManifestError(`committed manifest '${path}' is not valid JSON: ${describeError(err)}`, {
+            cause: err,
+        });
+    }
+}
+/**
+ * Finds the last posted cycle from this repo's committed audit trail
+ * (`manifests/cycle-<id>.json`), which is the source of truth for the next
+ * cycle's window — the deployed contract cannot enumerate cycles.
+ *
+ * Returns `null` when no manifest exists yet (cycle 0 — the caller falls back
+ * to the `since`/`cycle_id` workflow inputs). Throws on a corrupt audit trail
+ * (unreadable directory, malformed JSON, missing `generatedAt`, or a filename
+ * whose `<id>` disagrees with the manifest's `cycleId`) — never guesses.
+ */
+function readLastManifestWindow(manifestDir) {
+    let entries;
+    try {
+        entries = (0,external_node_fs_namespaceObject.readdirSync)(manifestDir, { withFileTypes: true });
+    }
+    catch (err) {
+        if (err.code === 'ENOENT') {
+            return null; // no audit trail yet — this is cycle 0
+        }
+        throw new ManifestError(`cannot read manifest directory '${manifestDir}': ${describeError(err)}`, { cause: err });
+    }
+    // cycle-<id>.json only — dry-run artifacts (cycle-<id>.dry-run.json) never count.
+    const ids = entries
+        .filter((entry) => entry.isFile())
+        .map((entry) => /^cycle-(\d+)\.json$/.exec(entry.name))
+        .filter((match) => match !== null)
+        .map((match) => Number(match[1]))
+        .filter((id) => Number.isSafeInteger(id));
+    if (ids.length === 0)
+        return null;
+    const lastCycleId = Math.max(...ids);
+    const path = (0,external_node_path_namespaceObject.join)(manifestDir, `cycle-${lastCycleId}.json`);
+    const parsed = readManifestJson(path);
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new ManifestError(`committed manifest '${path}' must be a JSON object`);
+    }
+    // Legacy manifests predate the version field. Keep the cycle-window audit
+    // trail readable for them, but never silently accept an unsupported version.
+    const version = parsed.version;
+    if (version !== undefined && version !== MANIFEST_FORMAT_VERSION) {
+        throw new ManifestError(`committed manifest '${path}' has unsupported version ${JSON.stringify(version)}; ` +
+            `expected ${MANIFEST_FORMAT_VERSION}`);
+    }
+    const cycleId = parsed.cycleId;
+    if (cycleId !== lastCycleId) {
+        throw new ManifestError(`committed manifest '${path}' has cycleId=${cycleId}; filename and content disagree`);
+    }
+    const generatedAt = parsed.generatedAt;
+    if (typeof generatedAt !== 'string' || Number.isNaN(Date.parse(generatedAt))) {
+        throw new ManifestError(`committed manifest '${path}' is missing a valid generatedAt timestamp`);
+    }
+    return { cycleId: lastCycleId, generatedAt };
+}
+function manifestLabel(options) {
+    return options.source === undefined ? 'manifest' : `manifest '${options.source}'`;
+}
+function isRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+function isNonNegativeSafeInteger(value) {
+    return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+function isDecimalString(value) {
+    return typeof value === 'string' && /^\d+$/.test(value);
+}
+/**
+ * Validates a parsed manifest and its format version.
+ *
+ * Strict callers (such as verify:manifest) must reject a missing or unsupported
+ * version. Cycle-window discovery may opt into `allowLegacyUnversioned` so
+ * older committed manifests without `version` remain readable as v1.
+ */
+function validateManifest(raw, options = {}) {
+    const label = manifestLabel(options);
+    const fail = (message) => {
+        throw new ManifestError(`${label}: ${message}`);
+    };
+    if (!isRecord(raw))
+        fail('must be a JSON object');
+    const obj = raw;
+    let version;
+    if (obj.version === undefined) {
+        if (!options.allowLegacyUnversioned) {
+            fail(`missing required version field (expected ${MANIFEST_FORMAT_VERSION})`);
+        }
+        version = MANIFEST_FORMAT_VERSION;
+    }
+    else if (typeof obj.version !== 'number' ||
+        !Number.isSafeInteger(obj.version) ||
+        obj.version !== MANIFEST_FORMAT_VERSION) {
+        fail(`unsupported version ${JSON.stringify(obj.version)}; expected ${MANIFEST_FORMAT_VERSION}`);
+        version = MANIFEST_FORMAT_VERSION; // unreachable; keeps strict TS control flow happy
+    }
+    else {
+        version = obj.version;
+    }
+    if (!isNonNegativeSafeInteger(obj.cycleId)) {
+        fail('cycleId must be a non-negative integer');
+    }
+    if (typeof obj.generatedAt !== 'string' || Number.isNaN(Date.parse(obj.generatedAt))) {
+        fail('generatedAt must be a valid ISO 8601 timestamp');
+    }
+    if (!isDecimalString(obj.poolAmount) || BigInt(obj.poolAmount) <= 0n) {
+        fail('poolAmount must be a positive decimal string (stroops)');
+    }
+    if (!isNonNegativeSafeInteger(obj.totalIssuesClosed) || obj.totalIssuesClosed === 0) {
+        fail('totalIssuesClosed must be a positive integer');
+    }
+    if (!Array.isArray(obj.entries) || obj.entries.length === 0) {
+        fail('entries must be a non-empty array');
+    }
+    if (!isDecimalString(obj.dustRemainder)) {
+        fail('dustRemainder must be a non-negative decimal string (stroops)');
+    }
+    if (typeof obj.merkleRoot !== 'string' || !/^[0-9a-fA-F]{64}$/.test(obj.merkleRoot)) {
+        fail('merkleRoot must be exactly 64 hex characters');
+    }
+    const entries = obj.entries.map((entry, index) => {
+        if (!isRecord(entry))
+            fail(`entries[${index}] must be an object`);
+        const item = entry;
+        if (typeof item.github !== 'string' || item.github.length === 0) {
+            fail(`entries[${index}].github must be a non-empty string`);
+        }
+        if (typeof item.stellar !== 'string' || item.stellar.length === 0) {
+            fail(`entries[${index}].stellar must be a non-empty string`);
+        }
+        if (!isNonNegativeSafeInteger(item.issuesClosed) ||
+            item.issuesClosed === 0) {
+            fail(`entries[${index}].issuesClosed must be a positive integer`);
+        }
+        if (!isDecimalString(item.amount)) {
+            fail(`entries[${index}].amount must be a non-negative decimal string (stroops)`);
+        }
+        return {
+            github: item.github,
+            stellar: item.stellar,
+            issuesClosed: item.issuesClosed,
+            amount: item.amount,
+        };
+    });
+    return {
+        version,
+        cycleId: obj.cycleId,
+        generatedAt: obj.generatedAt,
+        poolAmount: obj.poolAmount,
+        totalIssuesClosed: obj.totalIssuesClosed,
+        entries,
+        dustRemainder: obj.dustRemainder,
+        merkleRoot: obj.merkleRoot,
+    };
+}
+/**
+ * Validates a manifest and re-derives its Merkle root from the payout entries.
+ * Throws ManifestError when the manifest is malformed or the stored root does
+ * not match the re-derived root.
+ */
+function verifyManifest(raw, options = {}) {
+    const label = manifestLabel(options);
+    const manifest = validateManifest(raw, options);
+    let computedRoot;
+    try {
+        computedRoot = buildMerkleRoot(manifest.entries.map((entry) => ({ stellar: entry.stellar, amount: BigInt(entry.amount) }))).root.toString('hex');
+    }
+    catch (err) {
+        if (err instanceof MerkleError) {
+            throw new ManifestError(`${label}: cannot derive Merkle root: ${err.message}`, { cause: err });
+        }
+        throw err;
+    }
+    const storedRoot = manifest.merkleRoot.toLowerCase();
+    if (storedRoot !== computedRoot) {
+        throw new ManifestError(`${label}: merkleRoot mismatch: stored ${storedRoot}, re-derived ${computedRoot}`);
+    }
+    return { manifest, computedRoot };
+}
+function buildManifest(opts) {
+    const entries = opts.merkle === undefined
+        ? opts.entries
+        : opts.entries.map((entry) => ({
+            ...entry,
+            proof: getMerkleProof(opts.merkle, entry.stellar, BigInt(entry.amount)).map((sibling) => sibling.toString('hex')),
+        }));
+    return {
+        version: MANIFEST_FORMAT_VERSION,
+        cycleId: opts.cycleId,
+        generatedAt: opts.generatedAt ?? new Date().toISOString(),
+        poolAmount: opts.poolAmount,
+        totalIssuesClosed: opts.totalIssuesClosed,
+        entries,
+        dustRemainder: opts.dustRemainder,
+        merkleRoot: opts.merkleRoot,
+    };
+}
+/**
+ * Rejects a cycle window that starts before the last committed manifest was
+ * generated. Such a window overlaps the previous cycle and could count the
+ * same merged PRs twice. A `since` exactly equal to the last `generatedAt`
+ * is the normal, non-overlapping boundary; with no committed manifest
+ * (cycle 0) any valid `since` is allowed.
+ */
+function assertNonOverlappingCycleWindow(sinceIso, lastWindow) {
+    const sinceMs = Date.parse(sinceIso);
+    if (Number.isNaN(sinceMs)) {
+        throw new ManifestError(`since must be a valid ISO 8601 timestamp, got '${sinceIso}'`);
+    }
+    if (lastWindow === null)
+        return;
+    if (sinceMs < Date.parse(lastWindow.generatedAt)) {
+        throw new ManifestError(`since '${sinceIso}' precedes the last committed manifest's generatedAt ` +
+            `'${lastWindow.generatedAt}' (cycle ${lastWindow.cycleId}); refusing to start an ` +
+            `overlapping cycle window that could double-count merged PRs`);
+    }
+}
+function markdownCell(value) {
+    return value.replaceAll('|', '\\|').replaceAll(/\r?\n/g, ' ');
+}
+/**
+ * Human-readable markdown summary of a distribution manifest, shared by the
+ * job summary and the run log so the two can never drift apart. Pure
+ * formatting — amounts stay decimal strings, exactly as recorded.
+ */
+function buildManifestSummaryMarkdown(manifest, opts = {}) {
+    const lines = [
+        `## Distribution manifest — cycle ${manifest.cycleId}`,
+        '',
+        `- Generated: \`${manifest.generatedAt}\``,
+        `- Pool: \`${manifest.poolAmount}\` stroops`,
+        `- Total issues closed: ${manifest.totalIssuesClosed}`,
+        `- Dust remainder: \`${manifest.dustRemainder}\` stroops (left in vault)`,
+        `- Merkle root: \`${manifest.merkleRoot}\``,
+    ];
+    if (opts.manifestPath !== undefined) {
+        lines.push(`- Manifest: \`${opts.manifestPath}\``);
+    }
+    if (opts.dryRun !== undefined) {
+        lines.push(`- Dry run: ${opts.dryRun ? 'yes' : 'no'}`);
+    }
+    lines.push('', '| Contributor | Issues closed | Amount (stroops) | Stellar |', '| --- | ---: | ---: | --- |');
+    if (manifest.entries.length === 0) {
+        lines.push('| _none_ | 0 | 0 | — |');
+    }
+    else {
+        for (const entry of manifest.entries) {
+            lines.push(`| ${markdownCell(entry.github)} | ${entry.issuesClosed} | ${entry.amount} | ${markdownCell(entry.stellar)} |`);
+        }
+    }
+    return `${lines.join('\n')}\n`;
+}
+/**
+ * Writes a manifest atomically: the JSON goes to a uniquely named temp file
+ * in the same directory, is flushed to disk, and is then renamed over the
+ * target. A crash mid-write can therefore only leave a stray temp file —
+ * never a truncated `cycle-<id>.json` in the audit trail. On failure the
+ * temp file is removed and any pre-existing manifest is left untouched.
+ */
+function writeManifestAtomically(manifestPath, manifest) {
+    const dir = (0,external_node_path_namespaceObject.dirname)(manifestPath);
+    const tempPath = (0,external_node_path_namespaceObject.join)(dir, `.${(0,external_node_path_namespaceObject.basename)(manifestPath)}.tmp-${process.pid}-${(0,external_node_crypto_.randomUUID)()}`);
+    try {
+        (0,external_node_fs_namespaceObject.mkdirSync)(dir, { recursive: true });
+        const fd = (0,external_node_fs_namespaceObject.openSync)(tempPath, 'wx');
+        try {
+            (0,external_node_fs_namespaceObject.writeFileSync)(fd, `${JSON.stringify(manifest, null, 2)}\n`);
+            (0,external_node_fs_namespaceObject.fsyncSync)(fd);
+        }
+        finally {
+            (0,external_node_fs_namespaceObject.closeSync)(fd);
+        }
+        (0,external_node_fs_namespaceObject.renameSync)(tempPath, manifestPath);
+    }
+    catch (err) {
+        (0,external_node_fs_namespaceObject.rmSync)(tempPath, { force: true });
+        if (err instanceof ManifestError)
+            throw err;
+        throw new ManifestError(`cannot write manifest '${manifestPath}' atomically: ${describeError(err)}`, { cause: err });
+    }
+}
+/** `cycle-<id>.json` for a committed manifest, `cycle-<id>.dry-run.json` for a dry run. */
+function manifestFileName(cycleId, dryRun = false) {
+    return dryRun ? `cycle-${cycleId}.dry-run.json` : `cycle-${cycleId}.json`;
+}
+/**
+ * Writes the cycle manifest, refusing to rewrite an existing committed
+ * `cycle-<id>.json` with different content.
+ *
+ * The committed manifest is the audit trail — it defines the next cycle's
+ * window, and the on-chain root is expected to be reproducible from it — so a
+ * second run for the same cycle may only reproduce it exactly. The existing
+ * file is validated first (format version, shape, and filename/content
+ * agreement), identical content (deep-equal JSON) is a no-op success that
+ * keeps workflow re-runs idempotent, and any difference throws
+ * {@link ManifestError} while leaving the file byte-for-byte intact. Writes go
+ * through {@link writeManifestAtomically}, so a crash cannot truncate the
+ * audit trail. Dry-run artifacts are not the audit trail and are overwritten
+ * freely.
+ */
+function writeManifestFile(opts) {
+    const dryRun = opts.dryRun ?? false;
+    const path = (0,external_node_path_namespaceObject.join)(opts.manifestDir, manifestFileName(opts.manifest.cycleId, dryRun));
+    if (!dryRun && (0,external_node_fs_namespaceObject.existsSync)(path)) {
+        const existing = readManifestJson(path);
+        const validated = validateManifest(existing, {
+            source: path,
+            allowLegacyUnversioned: true,
+        });
+        if (validated.cycleId !== opts.manifest.cycleId) {
+            throw new ManifestError(`existing manifest '${path}' has cycleId=${validated.cycleId}; refusing to overwrite it with ` +
+                `cycle ${opts.manifest.cycleId}`);
+        }
+        if (!(0,external_node_util_.isDeepStrictEqual)(existing, opts.manifest)) {
+            throw new ManifestError(`refusing to overwrite existing manifest '${path}' with different content: the committed ` +
+                `manifest is cycle ${opts.manifest.cycleId}'s audit trail and the next cycle's window ` +
+                `boundary. Re-run with inputs that reproduce it exactly, or use a new cycle id.`);
+        }
+        return { path, wrote: false };
+    }
+    writeManifestAtomically(path, opts.manifest);
+    return { path, wrote: true };
+}
+
+// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/rpc/server.js + 6 modules
+var rpc_server = __nccwpck_require__(9812);
+// EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/contract.js
+var contract = __nccwpck_require__(453);
 // EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/xdr/generated/transaction-envelope.js
 var transaction_envelope = __nccwpck_require__(9675);
 // EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/base/numbers/index.js
@@ -104203,6 +104977,7 @@ var transaction_builder = __nccwpck_require__(1738);
 // EXTERNAL MODULE: ./node_modules/@stellar/stellar-sdk/lib/esm/rpc/api.js
 var api = __nccwpck_require__(2361);
 ;// CONCATENATED MODULE: ./src/relay.ts
+
 
 
 
@@ -104243,6 +105018,42 @@ class RelayError extends Error {
  * signature is produced, unless the operator raises `max_fee` explicitly.
  */
 const DEFAULT_MAX_FEE = 10000000n;
+/**
+ * Resolves the Soroban RPC endpoint. An explicit `rpc_url` input always wins
+ * over the per-network registry default.
+ */
+function resolveRpcUrl(rpcUrlInput, network) {
+    return rpcUrlInput !== '' ? rpcUrlInput : defaultRpcUrl(network);
+}
+/**
+ * Builds the relay context (RPC server, vault contract, oracle keypair) for a
+ * non-dry-run cycle. Not called when `dryRun` is true.
+ */
+function createRelayContext(opts) {
+    const rpcUrl = resolveRpcUrl(opts.rpcUrlInput, opts.network);
+    const server = new rpc_server/* RpcServer */.vO(rpcUrl);
+    const vault = new contract/* Contract */.N(opts.vaultContract);
+    const keypair = base_keypair/* Keypair */.A.fromSecret(opts.oracleSecret);
+    return { server, vault, keypair, rpcUrl };
+}
+/**
+ * Returns the relay context only when relaying is enabled. A dry run returns
+ * `undefined` before touching the Soroban server constructor or the oracle
+ * keypair, so it stays side-effect free and makes no network calls.
+ */
+function createRelayContextForRun(opts) {
+    if (opts.dryRun)
+        return undefined;
+    if (opts.oracleSecret === undefined || opts.oracleSecret === '') {
+        throw new RelayError('ORACLE_SECRET_KEY is required when dry_run is false');
+    }
+    return createRelayContext({
+        rpcUrlInput: opts.rpcUrlInput,
+        network: opts.network,
+        vaultContract: opts.vaultContract,
+        oracleSecret: opts.oracleSecret,
+    });
+}
 function scvU64(value) {
     let asBigInt;
     if (typeof value === 'bigint') {
@@ -104466,6 +105277,29 @@ async function ledgerCloseTime(server, ledgerSeq) {
     return new Date(ledgerCloseTimeSeconds(ledger.ledgerCloseTime) * 1000).toISOString();
 }
 /**
+ * Formats the Soroban simulation CPU and read/write footprint from a prepared
+ * transaction, or returns `null` when the envelope carries no Soroban data.
+ */
+function formatSimulationFootprint(tx) {
+    const envelope = tx.toEnvelope();
+    if (envelope.type !== 'envelopeTypeTx')
+        return null;
+    const ext = envelope.v1.tx.ext;
+    if (ext.type !== 'sorobanData')
+        return null;
+    const { footprint, instructions, diskReadBytes, writeBytes } = ext.sorobanData.resources;
+    return (`cpu=${instructions} instructions, ` +
+        `read_only=${footprint.readOnly.length} key(s), ` +
+        `read_write=${footprint.readWrite.length} key(s), ` +
+        `read_bytes=${diskReadBytes}, write_bytes=${writeBytes}`);
+}
+function assertTransactionSource(tx, expectedSource) {
+    if (tx.source !== expectedSource) {
+        throw new RelayError(`transaction source mismatch: built transaction source is ${tx.source}, ` +
+            `expected oracle account ${expectedSource}; refusing to sign`);
+    }
+}
+/**
  * Builds, signs, submits and confirms `post_cycle_root(cycle_id, root, total_amount)`.
  *
  * The oracle keypair comes from the `ORACLE_SECRET_KEY` secret (loaded by the
@@ -104515,12 +105349,17 @@ async function relayCycleRoot(opts) {
     sc_val/* ScVal */.wq.scvBytes(root), scvI128(totalAmount)))
         .setTimeout(transaction_builder/* TimeoutInfinite */.KU)
         .build();
+    assertTransactionSource(tx, actualOracle);
     let prepared;
     try {
         prepared = await server.prepareTransaction(tx);
     }
     catch (err) {
         throw new RelayError(`prepareTransaction for post_cycle_root failed: ${describeRelayError(err)}`, { cause: err });
+    }
+    const footprintSummary = formatSimulationFootprint(prepared);
+    if (footprintSummary !== null) {
+        info(`post_cycle_root simulation footprint: ${footprintSummary}`);
     }
     // Fee cap — checked before anything is signed. prepareTransaction folds the
     // simulated resource fee into the transaction's total fee, so a fee spike
@@ -104530,6 +105369,7 @@ async function relayCycleRoot(opts) {
         throw new RelayError(`post_cycle_root would cost ${preparedFee} stroops, above the configured maximum of ` +
             `${maxFee} stroops; refusing to relay (raise the max_fee input to allow a higher fee)`);
     }
+    assertTransactionSource(prepared, actualOracle);
     // Pin the ScVal bytes against the root buffer on the exact envelope that is
     // about to be signed — not on the arguments we believe we passed.
     assertRootArgPinned(prepared, root);
@@ -104573,7 +105413,8 @@ async function relayCycleRoot(opts) {
     // A SUCCESS status only proves the call executed. Read the cycle back and
     // compare the stored root/amount before reporting the relay as complete —
     // this is what makes "relayed" mean "the chain agrees with the manifest".
-    const onChain = await verifyPostedCycle({
+    const verify = opts.verifyPostedCycle ?? verifyPostedCycle;
+    const onChain = await verify({
         server,
         vault,
         sourcePubkey: keypair.publicKey(),
@@ -104590,9 +105431,30 @@ function describeRelayError(err) {
     return err instanceof Error ? err.message : String(err);
 }
 
+;// CONCATENATED MODULE: external "node:child_process"
+const external_node_child_process_namespaceObject = __WEBPACK_EXTERNAL_createRequire(import.meta.url)("node:child_process");
 ;// CONCATENATED MODULE: ./src/scanner.ts
 
 
+
+/** Registries a committed `.npmrc` may point at without a finding. */
+const DEFAULT_ALLOWED_REGISTRY_HOSTS = [
+    'registry.npmjs.org',
+    'registry.yarnpkg.com',
+    'npm.pkg.github.com',
+];
+/**
+ * Files whose contents are expected to be full of hashes (integrity
+ * checksums), so entropy detection is skipped for them.
+ */
+const ENTROPY_SKIP_FILES = new Set([
+    'package-lock.json',
+    'npm-shrinkwrap.json',
+    'yarn.lock',
+    'pnpm-lock.yaml',
+    'Cargo.lock',
+    'go.sum',
+]);
 const DEFAULT_IGNORE = [
     '.git/',
     'node_modules/',
@@ -104600,6 +105462,7 @@ const DEFAULT_IGNORE = [
     'target/',
     'src/scanner.ts',
     'test/scanner.test.ts',
+    'test/scanner-extensions.test.ts',
     'test/fixtures/',
 ];
 const SCAN_RULES = [
@@ -104676,6 +105539,18 @@ const SCAN_RULES = [
         pattern: /\b(?:require|import)\s*\(\s*['"]https?:\/\//,
     },
     {
+        // exec/execFile/spawn (and their *Sync forms) called with a command built
+        // by interpolation — a template literal containing `${...}` or a string
+        // concatenated with `+` — and `shell: true` on the same line. The shell
+        // re-parses the interpolated value, so untrusted input becomes commands.
+        // The template branch uses a lookahead plus a single `[^`]*` run so
+        // matching stays linear on long lines.
+        id: 'shell-injection',
+        severity: 'high',
+        message: 'child_process call with shell: true and an interpolated command (command injection)',
+        pattern: /\b(?:exec|execFile|spawn)(?:Sync)?\s*\(\s*(?:`(?=[^`]*\$\{)[^`]*`|['"][^'"]*['"]\s*\+)[^\n]*?\bshell\s*:\s*true\b/,
+    },
+    {
         id: 'bidi-control',
         severity: 'medium',
         message: 'Unicode bidirectional control character can hide code',
@@ -104688,18 +105563,148 @@ const SCAN_RULES = [
         pattern: /\b(?:password|passwd|api[_-]?key|secret[_-]?key|access[_-]?token)\s*[:=]\s*['"][^'"]{8,}['"]/i,
     },
 ];
-function snippetOf(line) {
-    const trimmed = line.trim();
-    return trimmed.length > 160 ? `${trimmed.slice(0, 157)}...` : trimmed;
+/** Shannon entropy of a string, in bits per character. */
+function shannonEntropy(value) {
+    if (value.length === 0)
+        return 0;
+    const counts = new Map();
+    for (const ch of value)
+        counts.set(ch, (counts.get(ch) ?? 0) + 1);
+    let entropy = 0;
+    for (const count of counts.values()) {
+        const p = count / value.length;
+        entropy -= p * Math.log2(p);
+    }
+    return entropy;
 }
-/** Scans one text payload and returns every rule match. */
-function scanText(file, content) {
+const HEX_TOKEN = /^[0-9a-fA-F]+$/;
+// '/' is deliberately excluded so URL paths split into short segments.
+const BASE64_TOKEN = /[A-Za-z0-9+_-]{32,}={0,2}/g;
+/** Minimum entropy (bits/char) for a base64-ish token of 32+ chars. */
+const BASE64_ENTROPY_THRESHOLD = 4.5;
+/**
+ * Hex blobs look identical to hashes (commit SHAs, WASM/Merkle digests), so
+ * they are only flagged on a line that also names a credential.
+ */
+const HEX_MIN_LENGTH = 32;
+const HEX_ENTROPY_THRESHOLD = 3.0;
+const CREDENTIAL_KEYWORD = /(?:secret|passw(?:or)?d|api[_-]?key|private[_-]?key|token|credential|auth)/i;
+/**
+ * Returns the first long, random-looking base64 or hex token on a line, or
+ * undefined. Credentials that match no fixed token pattern are still
+ * statistically random; plain identifiers, words, and paths are not.
+ */
+function findHighEntropyToken(line) {
+    BASE64_TOKEN.lastIndex = 0;
+    let match;
+    while ((match = BASE64_TOKEN.exec(line)) !== null) {
+        const token = match[0].replace(/=+$/, '');
+        if (HEX_TOKEN.test(token)) {
+            if (token.length >= HEX_MIN_LENGTH &&
+                CREDENTIAL_KEYWORD.test(line) &&
+                shannonEntropy(token) >= HEX_ENTROPY_THRESHOLD) {
+                return token;
+            }
+            continue;
+        }
+        // Require mixed character classes so long identifiers/paths do not match.
+        const classes = Number(/[a-z]/.test(token)) + Number(/[A-Z]/.test(token)) + Number(/[0-9]/.test(token));
+        if (classes < 3)
+            continue;
+        if (shannonEntropy(token) >= BASE64_ENTROPY_THRESHOLD)
+            return token;
+    }
+    return undefined;
+}
+const NPMRC_REGISTRY_LINE = /^\s*(?:@[^:\s]+:)?registry\s*=\s*(\S+)/i;
+/**
+ * Flags `.npmrc` registry overrides that point at a host outside the
+ * allowlist: a committed `.npmrc` silently redirects every `npm install`.
+ */
+function scanNpmrc(file, content, allowedHosts = DEFAULT_ALLOWED_REGISTRY_HOSTS) {
+    const allowed = new Set(allowedHosts.map((h) => h.toLowerCase()));
     const findings = [];
     const lines = content.split(/\r?\n/);
     for (let i = 0; i < lines.length; i++) {
         const line = lines[i];
-        if (line.length === 0)
+        if (/^\s*[#;]/.test(line))
             continue;
+        const match = NPMRC_REGISTRY_LINE.exec(line);
+        if (!match)
+            continue;
+        let host;
+        try {
+            host = new URL(match[1]).hostname.toLowerCase();
+        }
+        catch {
+            host = '';
+        }
+        if (host !== '' && allowed.has(host))
+            continue;
+        findings.push({
+            file,
+            line: i + 1,
+            rule: 'npmrc-unknown-registry',
+            severity: 'high',
+            message: host
+                ? `.npmrc registry override points to unknown host "${host}"`
+                : '.npmrc registry override is not a valid URL',
+            snippet: snippetOf(line),
+        });
+    }
+    return findings;
+}
+function isNpmrc(file) {
+    return (0,external_node_path_namespaceObject.basename)(file) === '.npmrc';
+}
+function snippetOf(line) {
+    const trimmed = line.trim();
+    return trimmed.length > 160 ? `${trimmed.slice(0, 157)}...` : trimmed;
+}
+/**
+ * Scans one text payload and returns every rule match.
+ *
+ * Matching is bounded (see ScanOptions): each line is truncated to
+ * `maxLineLength` before the rules run, and a per-file deadline is checked
+ * between lines. Hitting either bound produces a low-severity finding
+ * (`scan-limit` / `scan-timeout`) so unscanned content is reported, never
+ * silently treated as clean.
+ */
+function scanText(file, content, options = {}) {
+    const maxLineLength = options.maxLineLength ?? 10_000;
+    const maxScanMs = options.maxScanMsPerFile ?? 1_000;
+    const now = options.now ?? Date.now;
+    const deadline = now() + maxScanMs;
+    const checkEntropy = (options.entropy ?? true) && !ENTROPY_SKIP_FILES.has((0,external_node_path_namespaceObject.basename)(file));
+    const findings = [];
+    const lines = content.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+        const rawLine = lines[i];
+        if (rawLine.length === 0)
+            continue;
+        if (now() > deadline) {
+            findings.push({
+                file,
+                line: i + 1,
+                rule: 'scan-timeout',
+                severity: 'low',
+                message: `Per-file scan budget of ${maxScanMs}ms exceeded; remaining lines not scanned`,
+                snippet: snippetOf(rawLine),
+            });
+            break;
+        }
+        let line = rawLine;
+        if (rawLine.length > maxLineLength) {
+            line = rawLine.slice(0, maxLineLength);
+            findings.push({
+                file,
+                line: i + 1,
+                rule: 'scan-limit',
+                severity: 'low',
+                message: `Line exceeds ${maxLineLength} chars; only the first ${maxLineLength} were scanned`,
+                snippet: snippetOf(rawLine),
+            });
+        }
         for (const rule of SCAN_RULES) {
             rule.pattern.lastIndex = 0;
             if (!rule.pattern.test(line))
@@ -104713,7 +105718,22 @@ function scanText(file, content) {
                 snippet: snippetOf(line),
             });
         }
+        if (checkEntropy) {
+            const token = findHighEntropyToken(line);
+            if (token !== undefined) {
+                findings.push({
+                    file,
+                    line: i + 1,
+                    rule: 'high-entropy-string',
+                    severity: 'medium',
+                    message: `High-entropy string (${token.length} chars) may be a hardcoded credential`,
+                    snippet: snippetOf(line),
+                });
+            }
+        }
     }
+    if (isNpmrc(file))
+        findings.push(...scanNpmrc(file, content, options.allowedRegistryHosts));
     return findings;
 }
 function isIgnored(relPath, ignores) {
@@ -104748,22 +105768,129 @@ function scanDirectory(rootDir, options = {}) {
             const content = (0,external_node_fs_namespaceObject.readFileSync)(full, 'utf8');
             if (content.includes('\u0000'))
                 continue; // binary
-            findings.push(...scanText(rel.split('\\').join('/'), content));
+            findings.push(...scanText(rel.split('\\').join('/'), content, options));
         }
     };
     walk(rootDir);
+    return findings;
+}
+/**
+ * Parses `git log -p --unified=0` output into the lines each commit added,
+ * keyed by commit and file with their new-file line numbers.
+ */
+function parseGitLogPatch(output) {
+    const chunks = [];
+    let commit = '';
+    let current;
+    let nextLine = 0;
+    for (const raw of output.split('\n')) {
+        const commitMatch = /^commit ([0-9a-f]{7,64})\b/.exec(raw);
+        if (commitMatch) {
+            commit = commitMatch[1];
+            current = undefined;
+            continue;
+        }
+        if (raw.startsWith('diff --git ')) {
+            current = undefined;
+            continue;
+        }
+        if (raw.startsWith('+++ ')) {
+            const path = raw.slice(4);
+            if (path === '/dev/null') {
+                current = undefined;
+                continue;
+            }
+            current = { commit, file: path.replace(/^b\//, ''), lines: [] };
+            chunks.push(current);
+            continue;
+        }
+        const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(raw);
+        if (hunk) {
+            nextLine = Number(hunk[1]);
+            continue;
+        }
+        if (current && raw.startsWith('+')) {
+            current.lines.push({ line: nextLine, text: raw.slice(1) });
+            nextLine++;
+        }
+    }
+    return chunks;
+}
+/**
+ * Scans every line ever added in git history, so a secret that was committed
+ * and later deleted is still reported. Each finding carries the commit that
+ * introduced it. Ignored paths and the usual bounds apply.
+ */
+function scanGitHistory(repoDir, options = {}) {
+    const ignores = [...DEFAULT_IGNORE, ...(options.ignore ?? [])];
+    const output = execFileSync('git', [
+        '-C',
+        repoDir,
+        'log',
+        '-p',
+        '--no-color',
+        '--no-ext-diff',
+        '--no-renames',
+        '--unified=0',
+        '--format=commit %H',
+        options.range ?? '--all',
+    ], { encoding: 'utf8', maxBuffer: options.maxBuffer ?? 256 * 1024 * 1024 });
+    const findings = [];
+    const seen = new Set();
+    // git log is newest-first; walk oldest-first so each leak is reported once,
+    // at the commit that introduced it.
+    for (const chunk of parseGitLogPatch(output).reverse()) {
+        if (isIgnored(chunk.file, ignores))
+            continue;
+        for (const { line, text } of chunk.lines) {
+            if (text.includes('\u0000'))
+                continue;
+            for (const finding of scanText(chunk.file, text, options)) {
+                const key = `${finding.file}\u0000${finding.rule}\u0000${text.trim()}`;
+                if (seen.has(key))
+                    continue;
+                seen.add(key);
+                findings.push({ ...finding, line, commit: chunk.commit });
+            }
+        }
+    }
     return findings;
 }
 function isBlocking(finding) {
     return finding.severity === 'high' || finding.severity === 'critical';
 }
 function formatFinding(finding) {
-    return `${finding.file}:${finding.line} [${finding.severity}] ${finding.rule}: ${finding.message}`;
+    const at = finding.commit ? ` (commit ${finding.commit.slice(0, 12)})` : '';
+    return `${finding.file}:${finding.line}${at} [${finding.severity}] ${finding.rule}: ${finding.message}`;
+}
+/** Escapes a value for safe inclusion in a markdown table cell. */
+function escapeTableCell(value) {
+    return value.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+}
+/**
+ * Renders findings as a short markdown table for the Action job summary
+ * (`core.summary`), so reviewers see them on the run page. Rows are capped;
+ * any overflow is reported as a count, never silently dropped.
+ */
+function renderFindingsSummaryMarkdown(findings, maxRows = 50) {
+    const lines = ['## Malware scan findings', ''];
+    if (findings.length === 0) {
+        lines.push('No findings.');
+        return lines.join('\n');
+    }
+    const blocking = findings.filter(isBlocking).length;
+    lines.push(`${findings.length} finding(s), ${blocking} blocking (high/critical).`, '', '| File | Line | Severity | Rule | Message |', '| --- | ---: | --- | --- | --- |');
+    for (const finding of findings.slice(0, maxRows)) {
+        lines.push(`| ${escapeTableCell(finding.file)} | ${finding.line} | ${finding.severity} | ` +
+            `${escapeTableCell(finding.rule)} | ${escapeTableCell(finding.message)} |`);
+    }
+    if (findings.length > maxRows) {
+        lines.push('', `…and ${findings.length - maxRows} more finding(s) not shown.`);
+    }
+    return lines.join('\n');
 }
 
 ;// CONCATENATED MODULE: ./src/index.ts
-
-
 
 
 
@@ -104787,7 +105914,8 @@ function formatFinding(finding) {
  *      closing keyword qualifies.
  *   4. Compute payouts (floor formula over issue counts), dust remainder,
  *      Merkle root.
- *   5. Write the manifest to manifests/cycle-<id>.json as the audit trail.
+ *   5. Write the manifest to manifests/cycle-<id>.json as the audit trail —
+ *      refusing to rewrite an existing manifest with different content.
  *   6. Unless dry-run: relay post_cycle_root via Soroban RPC and confirm it
  *      landed; print the tx to the job summary.
  */
@@ -104833,6 +105961,11 @@ async function main() {
     const sinceInput = getInput('since');
     const malwareScan = getInput('malware_scan').trim() !== 'false';
     const maxFee = parseStroops(getInput('max_fee').trim() || DEFAULT_MAX_FEE.toString(), 'max_fee');
+    const excludeAuthorsInput = getInput('exclude_authors');
+    const excludedAuthors = excludeAuthorsInput
+        .split(',')
+        .map((handle) => handle.trim())
+        .filter((handle) => handle !== '');
     const githubToken = (external_node_process_default()).env.GITHUB_TOKEN;
     if (githubToken === undefined || githubToken === '') {
         throw new ActionError('GITHUB_TOKEN environment variable is required');
@@ -104852,6 +105985,9 @@ async function main() {
                 core_warning(line);
         }
         const blocking = findings.filter(isBlocking);
+        if ((external_node_process_default()).env.GITHUB_STEP_SUMMARY) {
+            await summary_summary.addRaw(renderFindingsSummaryMarkdown(findings), true).write();
+        }
         if (blocking.length > 0) {
             throw new ActionError(`malware scan failed with ${blocking.length} high/critical finding(s); ` +
                 `fix them or set malware_scan=false to bypass`);
@@ -104864,10 +106000,17 @@ async function main() {
     // --- registry (fail loudly on malformed entries; never skip) ---
     const registry = loadRegistry(configPath);
     info(`registry OK: ${registry.contributors.length} contributor(s), ${registry.repos.length} repo(s), network=${registry.network}`);
+    // --- relay context (never constructed during dry-run) ---
+    const relayContext = createRelayContextForRun({
+        dryRun,
+        rpcUrlInput,
+        network: registry.network,
+        vaultContract: registry.vaultContract,
+        oracleSecret,
+    });
     // --- cycle boundary ---
     let cycleId;
     let sinceIso;
-    let relayContext;
     if (dryRun) {
         if (sinceInput === '')
             throw new ActionError('`since` input is required in dry-run mode');
@@ -104875,14 +106018,20 @@ async function main() {
             throw new ActionError('`cycle_id` input is required in dry-run mode');
         sinceIso = parseSince(sinceInput);
         cycleId = parseCycleId(cycleIdInput);
+        // Even a dry run must not start before the last committed boundary:
+        // that window overlaps the previous cycle and could double-count PRs.
+        assertNonOverlappingCycleWindow(sinceIso, readLastManifestWindow(manifestDir));
         info(`dry-run: cycle #${cycleId}, window since ${sinceIso} (no on-chain queries)`);
     }
     else {
-        const rpcUrl = rpcUrlInput || defaultRpcUrl(registry.network);
-        const server = new rpc_server/* RpcServer */.vO(rpcUrl);
-        const vault = new contract/* Contract */.N(registry.vaultContract);
-        const keypair = base_keypair/* Keypair */.A.fromSecret(oracleSecret);
+        const { server, vault, keypair, rpcUrl } = relayContext;
         const manifestWindow = readLastManifestWindow(manifestDir);
+        if (sinceInput !== '') {
+            // The audit trail defines the boundary, but an explicitly supplied
+            // `since` that precedes it signals an overlapping window — fail loudly
+            // instead of silently ignoring it.
+            assertNonOverlappingCycleWindow(parseSince(sinceInput), manifestWindow);
+        }
         if (manifestWindow !== null) {
             // The committed audit trail is the source of truth: the contract has no
             // "latest cycle" call, so chain state cannot define the window.
@@ -104925,7 +106074,6 @@ async function main() {
             sinceIso = parseSince(sinceInput);
             cycleId = parseCycleId(cycleIdInput);
         }
-        relayContext = { server, vault, keypair };
     }
     // --- ingestion + issue counts ---
     const octokit = getOctokit(githubToken);
@@ -104943,7 +106091,12 @@ async function main() {
             core_warning(`  - ${pr.owner}/${pr.repo}#${pr.number} by ${pr.author} ("${pr.title}")`);
         }
     }
-    const { countsByGithub, unregistered } = countIssuesByContributor(contributions, registry);
+    const { countsByGithub, unregistered, excluded } = countIssuesByContributor(contributions, registry, { excludedAuthors });
+    if (excluded.length > 0) {
+        info(`excluded PR authors (via exclude_authors): ${excluded
+            .map((entry) => `${entry.github}=${entry.issues}`)
+            .join(', ')}`);
+    }
     if (unregistered.length > 0) {
         core_warning(`unregistered PR authors are NOT paid this cycle; add them to ${configPath} before the next cycle:`);
         for (const entry of unregistered) {
@@ -104951,9 +106104,14 @@ async function main() {
         }
     }
     info(`issues counted: ${[...countsByGithub.entries()].map(([g, c]) => `${g}=${c}`).join(', ') || '(none)'}`);
+    // Structured output for tooling and summaries: sorted, deduplicated list of
+    // PR authors who closed issues but are not in the registry. Always set — an
+    // empty array when every author is registered — alongside the warning logs
+    // emitted above.
+    setOutput('unregistered_contributors', serializeUnregisteredContributors(unregistered));
     // --- payouts + manifest + merkle ---
     const payouts = computePayouts(countsByGithub, registry, poolAmount);
-    const merkle = buildMerkleRoot(payouts.entries.map((entry) => ({ stellar: entry.stellar, amount: BigInt(entry.amount) })));
+    const merkle = merkle_buildMerkleRoot(payouts.entries.map((entry) => ({ stellar: entry.stellar, amount: BigInt(entry.amount) })));
     const merkleRootHex = merkle.root.toString('hex');
     const manifest = buildManifest({
         cycleId,
@@ -104962,13 +106120,15 @@ async function main() {
         entries: payouts.entries,
         dustRemainder: payouts.dustRemainder,
         merkleRoot: merkleRootHex,
+        merkle,
     });
-    const manifestPath = (0,external_node_path_namespaceObject.join)(manifestDir, dryRun ? `cycle-${cycleId}.dry-run.json` : `cycle-${cycleId}.json`);
-    (0,external_node_fs_namespaceObject.mkdirSync)(manifestDir, { recursive: true });
-    (0,external_node_fs_namespaceObject.writeFileSync)(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
-    info(`wrote distribution manifest to ${manifestPath}`);
+    const { path: manifestPath, wrote } = writeManifestFile({ manifestDir, manifest, dryRun });
+    info(wrote
+        ? `wrote distribution manifest to ${manifestPath}`
+        : `manifest ${manifestPath} already matches the computed distribution; audit trail left untouched`);
     info(`pool=${manifest.poolAmount} stroops, totalIssuesClosed=${manifest.totalIssuesClosed}, ` +
         `dustRemainder=${manifest.dustRemainder} stroops (left in vault), merkleRoot=${merkleRootHex}`);
+    info(buildManifestSummaryMarkdown(manifest, { manifestPath, dryRun }));
     setOutput('cycle_id', String(cycleId));
     setOutput('manifest_path', manifestPath);
     setOutput('merkle_root', merkleRootHex);
@@ -104996,14 +106156,43 @@ async function main() {
         maxFee,
     });
     info(`relayed merkle root on-chain: tx=${relayResult.hash} status=${relayResult.status} ledger=${relayResult.ledger}`);
-    await summary
+    const summary = summary_summary
         .addHeading('Cycle closed on-chain')
         .addTable([
         ['cycle', 'tx hash', 'status', 'ledger'],
         [String(cycleId), relayResult.hash, relayResult.status, String(relayResult.ledger)],
     ])
-        .addRaw(`Merkle root: \`${merkleRootHex}\` — manifest: \`${manifestPath}\``)
-        .write();
+        .addRaw(buildManifestSummaryMarkdown(manifest, { manifestPath, dryRun }));
+    if (unregistered.length > 0) {
+        summary
+            .addHeading('Unregistered PR authors (not paid)')
+            .addTable([
+            ['github', 'issues closed', 'repos'],
+            ...unregistered.map((entry) => [
+                entry.github,
+                String(entry.issues),
+                entry.repos.join(', '),
+            ]),
+        ])
+            .addRaw('Add them to the registry before the next cycle to be paid.');
+    }
+    const uniqueWarnings = deduplicateWarnings(warnings);
+    if (uniqueWarnings.length > 0) {
+        summary.addHeading('Ingestion warnings').addList(uniqueWarnings);
+    }
+    await summary.write();
+}
+/** Deduplicates ingestion warning strings while preserving first-seen order. */
+function deduplicateWarnings(warnings) {
+    const seen = new Set();
+    const unique = [];
+    for (const warning of warnings) {
+        if (!seen.has(warning)) {
+            seen.add(warning);
+            unique.push(warning);
+        }
+    }
+    return unique;
 }
 async function run() {
     try {
@@ -105017,3 +106206,5 @@ async function run() {
 }
 void run();
 
+var __webpack_exports__deduplicateWarnings = __webpack_exports__.G;
+export { __webpack_exports__deduplicateWarnings as deduplicateWarnings };

@@ -27,8 +27,14 @@ either is a breaking change for the other two repos, not an internal refactor.
   cross-repo aggregation rules.
 - [Manifest reference](./manifest-reference.md) — the JSON shape, the Merkle
   leaf and tree format.
+- [Registry reference](./registry-reference.md) — every `.github/splitstream.yml`
+  field, type, constraint, and example value.
 - [For maintainers](./for-maintainers.md) — triggering a cycle, the registry,
   dry runs.
+- [Backfilling the cycle 0 manifest](./cycle-0-manifest-backfill.md) — seed the
+  audit trail with the first manual close and restore the cycle 0 manifest.
+- [Running a local dry run](./local-dry-run.md) — use a GitHub token to inspect
+  a dry-run manifest without an oracle secret or on-chain relay.
 - [Developer guide](./developer-guide.md) — local setup, the golden fixture
   cross-check, the gated integration tests.
 - [Contributing](./contributing.md) — where to start, and what breaks other

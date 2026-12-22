@@ -1,0 +1,48 @@
+{
+  "$comment": "i128 boundary leaf fixtures for the frozen Merkle leaf format (sha256(Address ScVal XDR || i128 ScVal XDR)). The payload/leaf hex values were derived independently of src/merkle.ts by hand-building the ScVal XDR bytes (SCV_I128=10, int64 hi, uint64 lo) and hashing them with node:crypto; test/merkle.test.ts re-derives the same bytes inline and also pins the encoding against the Stellar SDK nativeToScVal.",
+  "stellar": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+  "cases": [
+    {
+      "label": "zero",
+      "amount": "0",
+      "payloadHex": "00000012000000000000000000000000000000000000000000000000000000000000000000000000000000000000000a00000000000000000000000000000000",
+      "leafHex": "45f8d7cd6d5bafe77cc7ced3c936a8d638e74dda2adbe492f747455d53295cbd"
+    },
+    {
+      "label": "negative-one",
+      "amount": "-1",
+      "payloadHex": "00000012000000000000000000000000000000000000000000000000000000000000000000000000000000000000000affffffffffffffffffffffffffffffff",
+      "leafHex": "fbb17787c07cbb77d1aff512d03b74845ee53e800605d356f3cc23986c2f2131"
+    },
+    {
+      "label": "negative-amount",
+      "amount": "-1052631578",
+      "payloadHex": "00000012000000000000000000000000000000000000000000000000000000000000000000000000000000000000000affffffffffffffffffffffffc1421de6",
+      "leafHex": "0e5e5d633732e070264a61865175c57ff7c9034e35ca7450fec8618de3cab7bd"
+    },
+    {
+      "label": "i128-min",
+      "amount": "-170141183460469231731687303715884105728",
+      "payloadHex": "00000012000000000000000000000000000000000000000000000000000000000000000000000000000000000000000a80000000000000000000000000000000",
+      "leafHex": "65ddbf8183d618b4d6e09e39fab6a569de46cc87fc2bb228059c0bc189884af8"
+    },
+    {
+      "label": "i128-max",
+      "amount": "170141183460469231731687303715884105727",
+      "payloadHex": "00000012000000000000000000000000000000000000000000000000000000000000000000000000000000000000000a7fffffffffffffffffffffffffffffff",
+      "leafHex": "923b4a95ec7ca544c4d66802bc2d4ef5cbe7792d87fa5f26e2ba87e4a9684832"
+    },
+    {
+      "label": "hi-word-boundary",
+      "amount": "18446744073709551616",
+      "payloadHex": "00000012000000000000000000000000000000000000000000000000000000000000000000000000000000000000000a00000000000000010000000000000000",
+      "leafHex": "b3a23c9f7e5da6fa134d65a323a44ea553931e84c732f89cb768b341c995c867"
+    },
+    {
+      "label": "negative-hi-word-boundary",
+      "amount": "-18446744073709551616",
+      "payloadHex": "00000012000000000000000000000000000000000000000000000000000000000000000000000000000000000000000affffffffffffffff0000000000000000",
+      "leafHex": "7dc9ead837d4f6664c3318c4313e531c83c8cc52a20ca35d9255beb574ad0ce0"
+    }
+  ]
+}

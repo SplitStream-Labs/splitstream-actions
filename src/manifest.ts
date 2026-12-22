@@ -1,5 +1,19 @@
-import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import {
+  closeSync,
+  existsSync,
+  fsyncSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { basename, dirname, join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import { buildMerkleRoot, getMerkleProof, MerkleError, type MerkleTree } from './merkle.js';
 import { describeError, findContributor, type SplitstreamConfig } from './registry.js';
 
 /**
@@ -31,6 +45,8 @@ export interface PayoutEntry {
   issuesClosed: number;
   /** Stroops as a decimal string. */
   amount: string;
+  /** Bottom-up hex-encoded 32-byte Merkle proof siblings for direct claims. */
+  proof?: string[];
 }
 
 export interface PayoutResult {
@@ -42,7 +58,17 @@ export interface PayoutResult {
   dustRemainder: string;
 }
 
+/**
+ * Manifest format version. Version 1 is the initial versioned distribution
+ * manifest format. Bump this integer when the manifest JSON shape or the
+ * meaning of any field changes in a way consumers must distinguish. New
+ * manifests written by buildManifest() always carry this version.
+ */
+export const MANIFEST_FORMAT_VERSION = 1;
+
 export interface DistributionManifest {
+  /** Manifest format version (currently 1). */
+  version: number;
   cycleId: number;
   generatedAt: string;
   /** Stroops as a decimal string. */
@@ -94,6 +120,8 @@ export function computePayouts(
   // Deterministic review order: most issues closed first, then handle.
   entries.sort((a, b) => b.issuesClosed - a.issuesClosed || a.github.localeCompare(b.github));
 
+  assertUniquePayoutAddresses(entries);
+
   const totalDistributed = entries.reduce((sum, entry) => sum + BigInt(entry.amount), 0n);
   const dustRemainder = poolAmount - totalDistributed;
 
@@ -109,6 +137,50 @@ export interface ManifestWindow {
   cycleId: number;
   /** `generatedAt` of the last committed manifest — the new cycle's `since` boundary. */
   generatedAt: string;
+}
+
+/**
+ * Rejects payout entries that share a Stellar address. Two entries for one
+ * address would put two leaves for the same payee in the tree, making that
+ * payee's claim ambiguous; the registry's duplicate-handle check cannot catch
+ * it because two GitHub handles can (mistakenly) point at one wallet.
+ *
+ * Addresses are compared case-insensitively: strkeys are uppercase base32, so a
+ * case-only difference is the same account.
+ */
+function assertUniquePayoutAddresses(entries: PayoutEntry[]): void {
+  const ownerByAddress = new Map<string, string>();
+  for (const entry of entries) {
+    const key = entry.stellar.toUpperCase();
+    const owner = ownerByAddress.get(key);
+    if (owner !== undefined) {
+      throw new ManifestError(
+        `duplicate stellar address in payout entries: '${entry.stellar}' is assigned to both ` +
+          `'${owner}' and '${entry.github}'; each contributor must have a distinct payout address`,
+      );
+    }
+    ownerByAddress.set(key, entry.github);
+  }
+}
+
+/** Reads and parses one manifest file, failing loudly with its path on any problem. */
+function readManifestJson(path: string): unknown {
+  let raw: string;
+  try {
+    raw = readFileSync(path, 'utf8');
+  } catch (err) {
+    throw new ManifestError(`cannot read committed manifest '${path}': ${describeError(err)}`, {
+      cause: err,
+    });
+  }
+
+  try {
+    return JSON.parse(raw);
+  } catch (err) {
+    throw new ManifestError(`committed manifest '${path}' is not valid JSON: ${describeError(err)}`, {
+      cause: err,
+    });
+  }
 }
 
 /**
@@ -146,22 +218,20 @@ export function readLastManifestWindow(manifestDir: string): ManifestWindow | nu
 
   const lastCycleId = Math.max(...ids);
   const path = join(manifestDir, `cycle-${lastCycleId}.json`);
-  let raw: string;
-  try {
-    raw = readFileSync(path, 'utf8');
-  } catch (err) {
-    throw new ManifestError(`cannot read committed manifest '${path}': ${describeError(err)}`, {
-      cause: err,
-    });
+  const parsed = readManifestJson(path);
+
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new ManifestError(`committed manifest '${path}' must be a JSON object`);
   }
 
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch (err) {
-    throw new ManifestError(`committed manifest '${path}' is not valid JSON: ${describeError(err)}`, {
-      cause: err,
-    });
+  // Legacy manifests predate the version field. Keep the cycle-window audit
+  // trail readable for them, but never silently accept an unsupported version.
+  const version = (parsed as { version?: unknown }).version;
+  if (version !== undefined && version !== MANIFEST_FORMAT_VERSION) {
+    throw new ManifestError(
+      `committed manifest '${path}' has unsupported version ${JSON.stringify(version)}; ` +
+        `expected ${MANIFEST_FORMAT_VERSION}`,
+    );
   }
 
   const cycleId = (parsed as { cycleId?: unknown }).cycleId;
@@ -179,6 +249,167 @@ export function readLastManifestWindow(manifestDir: string): ManifestWindow | nu
   return { cycleId: lastCycleId, generatedAt };
 }
 
+export interface ManifestValidationOptions {
+  /** Label used in validation errors, usually the manifest file path. */
+  source?: string;
+  /**
+   * Treat a missing version as legacy format version 1. Used only for
+   * compatibility with manifests written before the version field existed.
+   */
+  allowLegacyUnversioned?: boolean;
+}
+
+function manifestLabel(options: ManifestValidationOptions): string {
+  return options.source === undefined ? 'manifest' : `manifest '${options.source}'`;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isNonNegativeSafeInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+function isDecimalString(value: unknown): value is string {
+  return typeof value === 'string' && /^\d+$/.test(value);
+}
+
+/**
+ * Validates a parsed manifest and its format version.
+ *
+ * Strict callers (such as verify:manifest) must reject a missing or unsupported
+ * version. Cycle-window discovery may opt into `allowLegacyUnversioned` so
+ * older committed manifests without `version` remain readable as v1.
+ */
+export function validateManifest(
+  raw: unknown,
+  options: ManifestValidationOptions = {},
+): DistributionManifest {
+  const label = manifestLabel(options);
+  const fail = (message: string): never => {
+    throw new ManifestError(`${label}: ${message}`);
+  };
+
+  if (!isRecord(raw)) fail('must be a JSON object');
+  const obj = raw as Record<string, unknown>;
+
+  let version: number;
+  if (obj.version === undefined) {
+    if (!options.allowLegacyUnversioned) {
+      fail(`missing required version field (expected ${MANIFEST_FORMAT_VERSION})`);
+    }
+    version = MANIFEST_FORMAT_VERSION;
+  } else if (
+    typeof obj.version !== 'number' ||
+    !Number.isSafeInteger(obj.version) ||
+    obj.version !== MANIFEST_FORMAT_VERSION
+  ) {
+    fail(`unsupported version ${JSON.stringify(obj.version)}; expected ${MANIFEST_FORMAT_VERSION}`);
+    version = MANIFEST_FORMAT_VERSION; // unreachable; keeps strict TS control flow happy
+  } else {
+    version = obj.version;
+  }
+
+  if (!isNonNegativeSafeInteger(obj.cycleId)) {
+    fail('cycleId must be a non-negative integer');
+  }
+  if (typeof obj.generatedAt !== 'string' || Number.isNaN(Date.parse(obj.generatedAt))) {
+    fail('generatedAt must be a valid ISO 8601 timestamp');
+  }
+  if (!isDecimalString(obj.poolAmount) || BigInt(obj.poolAmount) <= 0n) {
+    fail('poolAmount must be a positive decimal string (stroops)');
+  }
+  if (!isNonNegativeSafeInteger(obj.totalIssuesClosed) || obj.totalIssuesClosed === 0) {
+    fail('totalIssuesClosed must be a positive integer');
+  }
+  if (!Array.isArray(obj.entries) || obj.entries.length === 0) {
+    fail('entries must be a non-empty array');
+  }
+  if (!isDecimalString(obj.dustRemainder)) {
+    fail('dustRemainder must be a non-negative decimal string (stroops)');
+  }
+  if (typeof obj.merkleRoot !== 'string' || !/^[0-9a-fA-F]{64}$/.test(obj.merkleRoot)) {
+    fail('merkleRoot must be exactly 64 hex characters');
+  }
+
+  const entries: PayoutEntry[] = (obj.entries as unknown[]).map((entry, index) => {
+    if (!isRecord(entry)) fail(`entries[${index}] must be an object`);
+    const item = entry as Record<string, unknown>;
+    if (typeof item.github !== 'string' || item.github.length === 0) {
+      fail(`entries[${index}].github must be a non-empty string`);
+    }
+    if (typeof item.stellar !== 'string' || item.stellar.length === 0) {
+      fail(`entries[${index}].stellar must be a non-empty string`);
+    }
+    if (
+      !isNonNegativeSafeInteger(item.issuesClosed) ||
+      (item.issuesClosed as number) === 0
+    ) {
+      fail(`entries[${index}].issuesClosed must be a positive integer`);
+    }
+    if (!isDecimalString(item.amount)) {
+      fail(`entries[${index}].amount must be a non-negative decimal string (stroops)`);
+    }
+    return {
+      github: item.github as string,
+      stellar: item.stellar as string,
+      issuesClosed: item.issuesClosed as number,
+      amount: item.amount as string,
+    };
+  });
+
+  return {
+    version,
+    cycleId: obj.cycleId as number,
+    generatedAt: obj.generatedAt as string,
+    poolAmount: obj.poolAmount as string,
+    totalIssuesClosed: obj.totalIssuesClosed as number,
+    entries,
+    dustRemainder: obj.dustRemainder as string,
+    merkleRoot: obj.merkleRoot as string,
+  };
+}
+
+export interface ManifestVerification {
+  manifest: DistributionManifest;
+  /** Lowercase hex Merkle root re-derived from the manifest entries. */
+  computedRoot: string;
+}
+
+/**
+ * Validates a manifest and re-derives its Merkle root from the payout entries.
+ * Throws ManifestError when the manifest is malformed or the stored root does
+ * not match the re-derived root.
+ */
+export function verifyManifest(
+  raw: unknown,
+  options: ManifestValidationOptions = {},
+): ManifestVerification {
+  const label = manifestLabel(options);
+  const manifest = validateManifest(raw, options);
+
+  let computedRoot: string;
+  try {
+    computedRoot = buildMerkleRoot(
+      manifest.entries.map((entry) => ({ stellar: entry.stellar, amount: BigInt(entry.amount) })),
+    ).root.toString('hex');
+  } catch (err) {
+    if (err instanceof MerkleError) {
+      throw new ManifestError(`${label}: cannot derive Merkle root: ${err.message}`, { cause: err });
+    }
+    throw err;
+  }
+
+  const storedRoot = manifest.merkleRoot.toLowerCase();
+  if (storedRoot !== computedRoot) {
+    throw new ManifestError(
+      `${label}: merkleRoot mismatch: stored ${storedRoot}, re-derived ${computedRoot}`,
+    );
+  }
+  return { manifest, computedRoot };
+}
+
 export function buildManifest(opts: {
   cycleId: number;
   poolAmount: string;
@@ -186,15 +417,188 @@ export function buildManifest(opts: {
   entries: PayoutEntry[];
   dustRemainder: string;
   merkleRoot: string;
+  /** When supplied, attaches per-contributor hex Merkle proof siblings to every entry. */
+  merkle?: MerkleTree;
   generatedAt?: string;
 }): DistributionManifest {
+  const entries =
+    opts.merkle === undefined
+      ? opts.entries
+      : opts.entries.map((entry) => ({
+          ...entry,
+          proof: getMerkleProof(opts.merkle!, entry.stellar, BigInt(entry.amount)).map((sibling) =>
+            sibling.toString('hex'),
+          ),
+        }));
+
   return {
+    version: MANIFEST_FORMAT_VERSION,
     cycleId: opts.cycleId,
     generatedAt: opts.generatedAt ?? new Date().toISOString(),
     poolAmount: opts.poolAmount,
     totalIssuesClosed: opts.totalIssuesClosed,
-    entries: opts.entries,
+    entries,
     dustRemainder: opts.dustRemainder,
     merkleRoot: opts.merkleRoot,
   };
+}
+/**
+ * Rejects a cycle window that starts before the last committed manifest was
+ * generated. Such a window overlaps the previous cycle and could count the
+ * same merged PRs twice. A `since` exactly equal to the last `generatedAt`
+ * is the normal, non-overlapping boundary; with no committed manifest
+ * (cycle 0) any valid `since` is allowed.
+ */
+export function assertNonOverlappingCycleWindow(
+  sinceIso: string,
+  lastWindow: ManifestWindow | null,
+): void {
+  const sinceMs = Date.parse(sinceIso);
+  if (Number.isNaN(sinceMs)) {
+    throw new ManifestError(`since must be a valid ISO 8601 timestamp, got '${sinceIso}'`);
+  }
+  if (lastWindow === null) return;
+  if (sinceMs < Date.parse(lastWindow.generatedAt)) {
+    throw new ManifestError(
+      `since '${sinceIso}' precedes the last committed manifest's generatedAt ` +
+        `'${lastWindow.generatedAt}' (cycle ${lastWindow.cycleId}); refusing to start an ` +
+        `overlapping cycle window that could double-count merged PRs`,
+    );
+  }
+}
+
+function markdownCell(value: string): string {
+  return value.replaceAll('|', '\\|').replaceAll(/\r?\n/g, ' ');
+}
+
+/**
+ * Human-readable markdown summary of a distribution manifest, shared by the
+ * job summary and the run log so the two can never drift apart. Pure
+ * formatting — amounts stay decimal strings, exactly as recorded.
+ */
+export function buildManifestSummaryMarkdown(
+  manifest: DistributionManifest,
+  opts: { manifestPath?: string; dryRun?: boolean } = {},
+): string {
+  const lines = [
+    `## Distribution manifest — cycle ${manifest.cycleId}`,
+    '',
+    `- Generated: \`${manifest.generatedAt}\``,
+    `- Pool: \`${manifest.poolAmount}\` stroops`,
+    `- Total issues closed: ${manifest.totalIssuesClosed}`,
+    `- Dust remainder: \`${manifest.dustRemainder}\` stroops (left in vault)`,
+    `- Merkle root: \`${manifest.merkleRoot}\``,
+  ];
+  if (opts.manifestPath !== undefined) {
+    lines.push(`- Manifest: \`${opts.manifestPath}\``);
+  }
+  if (opts.dryRun !== undefined) {
+    lines.push(`- Dry run: ${opts.dryRun ? 'yes' : 'no'}`);
+  }
+  lines.push(
+    '',
+    '| Contributor | Issues closed | Amount (stroops) | Stellar |',
+    '| --- | ---: | ---: | --- |',
+  );
+  if (manifest.entries.length === 0) {
+    lines.push('| _none_ | 0 | 0 | — |');
+  } else {
+    for (const entry of manifest.entries) {
+      lines.push(
+        `| ${markdownCell(entry.github)} | ${entry.issuesClosed} | ${entry.amount} | ${markdownCell(entry.stellar)} |`,
+      );
+    }
+  }
+  return `${lines.join('\n')}\n`;
+}
+
+/**
+ * Writes a manifest atomically: the JSON goes to a uniquely named temp file
+ * in the same directory, is flushed to disk, and is then renamed over the
+ * target. A crash mid-write can therefore only leave a stray temp file —
+ * never a truncated `cycle-<id>.json` in the audit trail. On failure the
+ * temp file is removed and any pre-existing manifest is left untouched.
+ */
+export function writeManifestAtomically(manifestPath: string, manifest: DistributionManifest): void {
+  const dir = dirname(manifestPath);
+  const tempPath = join(dir, `.${basename(manifestPath)}.tmp-${process.pid}-${randomUUID()}`);
+  try {
+    mkdirSync(dir, { recursive: true });
+    const fd = openSync(tempPath, 'wx');
+    try {
+      writeFileSync(fd, `${JSON.stringify(manifest, null, 2)}\n`);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    renameSync(tempPath, manifestPath);
+  } catch (err) {
+    rmSync(tempPath, { force: true });
+    if (err instanceof ManifestError) throw err;
+    throw new ManifestError(
+      `cannot write manifest '${manifestPath}' atomically: ${describeError(err)}`,
+      { cause: err },
+    );
+  }
+}
+
+
+/** `cycle-<id>.json` for a committed manifest, `cycle-<id>.dry-run.json` for a dry run. */
+export function manifestFileName(cycleId: number, dryRun = false): string {
+  return dryRun ? `cycle-${cycleId}.dry-run.json` : `cycle-${cycleId}.json`;
+}
+
+export interface ManifestWriteResult {
+  path: string;
+  /** False when an identical manifest already existed and the file was left untouched. */
+  wrote: boolean;
+}
+
+/**
+ * Writes the cycle manifest, refusing to rewrite an existing committed
+ * `cycle-<id>.json` with different content.
+ *
+ * The committed manifest is the audit trail — it defines the next cycle's
+ * window, and the on-chain root is expected to be reproducible from it — so a
+ * second run for the same cycle may only reproduce it exactly. The existing
+ * file is validated first (format version, shape, and filename/content
+ * agreement), identical content (deep-equal JSON) is a no-op success that
+ * keeps workflow re-runs idempotent, and any difference throws
+ * {@link ManifestError} while leaving the file byte-for-byte intact. Writes go
+ * through {@link writeManifestAtomically}, so a crash cannot truncate the
+ * audit trail. Dry-run artifacts are not the audit trail and are overwritten
+ * freely.
+ */
+export function writeManifestFile(opts: {
+  manifestDir: string;
+  manifest: DistributionManifest;
+  dryRun?: boolean;
+}): ManifestWriteResult {
+  const dryRun = opts.dryRun ?? false;
+  const path = join(opts.manifestDir, manifestFileName(opts.manifest.cycleId, dryRun));
+
+  if (!dryRun && existsSync(path)) {
+    const existing = readManifestJson(path);
+    const validated = validateManifest(existing, {
+      source: path,
+      allowLegacyUnversioned: true,
+    });
+    if (validated.cycleId !== opts.manifest.cycleId) {
+      throw new ManifestError(
+        `existing manifest '${path}' has cycleId=${validated.cycleId}; refusing to overwrite it with ` +
+          `cycle ${opts.manifest.cycleId}`,
+      );
+    }
+    if (!isDeepStrictEqual(existing, opts.manifest)) {
+      throw new ManifestError(
+        `refusing to overwrite existing manifest '${path}' with different content: the committed ` +
+          `manifest is cycle ${opts.manifest.cycleId}'s audit trail and the next cycle's window ` +
+          `boundary. Re-run with inputs that reproduce it exactly, or use a new cycle id.`,
+      );
+    }
+    return { path, wrote: false };
+  }
+
+  writeManifestAtomically(path, opts.manifest);
+  return { path, wrote: true };
 }

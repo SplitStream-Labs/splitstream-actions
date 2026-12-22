@@ -14,25 +14,42 @@ interface StubPr {
   title: string;
   body: string | null;
   merged_at: string | null;
+  updated_at: string;
   user: { login: string } | null;
 }
 
-function pr(number: number, mergedAt: string | null, login = 'octocat'): StubPr {
+function pr(number: number, mergedAt: string | null, login = 'octocat', updatedAt?: string): StubPr {
   return {
     number,
     title: `PR ${number}`,
     body: 'Closes #1',
     merged_at: mergedAt,
+    updated_at: updatedAt ?? mergedAt ?? '2020-01-01T00:00:00Z',
     user: login === '' ? null : { login },
   };
 }
 
-/** Minimal Octokit stand-in: `paginate` returns the stub's PRs for the repo asked for. */
-function stubOctokit(prsByRepo: Record<string, StubPr[]>): Octokit {
+/**
+ * Minimal Octokit stand-in: `rest.pulls.list` serves the stub's PRs in
+ * updated-descending pages, honoring page/per_page, and records call params.
+ */
+function stubOctokit(
+  prsByRepo: Record<string, StubPr[]>,
+  calls: Array<Record<string, unknown>> = [],
+): Octokit {
   return {
-    paginate: async (_fn: unknown, params: { owner: string; repo: string }) =>
-      prsByRepo[`${params.owner}/${params.repo}`] ?? [],
-    rest: { pulls: { list: {} } },
+    rest: {
+      pulls: {
+        list: async (params: { owner: string; repo: string; page: number; per_page: number }) => {
+          calls.push({ ...params });
+          const all = [...(prsByRepo[`${params.owner}/${params.repo}`] ?? [])].sort((a, b) =>
+            b.updated_at.localeCompare(a.updated_at),
+          );
+          const start = (params.page - 1) * params.per_page;
+          return { data: all.slice(start, start + params.per_page) };
+        },
+      },
+    },
   } as unknown as Octokit;
 }
 
@@ -83,6 +100,147 @@ describe('extractClosingIssueRefs', () => {
     expect(extractClosingIssueRefs(null)).toEqual([]);
     expect(extractClosingIssueRefs('')).toEqual([]);
   });
+
+  it('ignores closing references inside fenced code blocks', () => {
+    const body = [
+      'Closes #1',
+      '```ts',
+      'Closes #2',
+      'Fixes #3',
+      '```',
+      '~~~',
+      'Resolves #4',
+      '~~~',
+      'Fixes #5',
+    ].join('\n');
+    expect(extractClosingIssueRefs(body)).toEqual([1, 5]);
+  });
+
+  it('ignores closing references inside inline code spans', () => {
+    expect(extractClosingIssueRefs('Use `Closes #2` and ``Fixes #3``; closes #1')).toEqual([1]);
+  });
+
+  it('ignores closing references inside HTML comments', () => {
+    const body = 'Closes #1\n<!-- Closes #2\nFixes #3 -->\nResolves #4';
+    expect(extractClosingIssueRefs(body)).toEqual([1, 4]);
+  });
+
+  it('ignores closing references in quoted examples', () => {
+    const body = '> Closes #2\n>> Fixes #3\n\nResolves #1';
+    expect(extractClosingIssueRefs(body)).toEqual([1]);
+  });
+
+  it('ignores lazy continuation lines of a blockquote', () => {
+    expect(extractClosingIssueRefs('> quoted example\nCloses #2')).toEqual([]);
+    expect(extractClosingIssueRefs('> quoted example\nCloses #2\n\nCloses #1')).toEqual([1]);
+  });
+
+  it('ignores blockquotes with leading spaces', () => {
+    const body = ['   > Closes #2', '  > Fixes #3', ' > Resolves #4', '', 'Closes #1'].join('\n');
+    expect(extractClosingIssueRefs(body)).toEqual([1]);
+  });
+
+  it('keeps only real references when prose mixes real and ignored references', () => {
+    const body = [
+      'Closes #1',
+      '```',
+      'Closes #2',
+      '```',
+      'Example: `Fixes #3`',
+      '<!-- Resolves #4 -->',
+      '> Closes #5',
+      '',
+      'Also fixes #6 and CLOSES #1.',
+    ].join('\n');
+    expect(extractClosingIssueRefs(body)).toEqual([1, 6]);
+  });
+
+  it('preserves spacing when removing ignored regions so text cannot join', () => {
+    expect(extractClosingIssueRefs('Clo<!-- -->ses #9')).toEqual([]);
+  });
+
+  it('does not bridge a keyword to an issue number through inline code', () => {
+    expect(extractClosingIssueRefs('Closes `draft` #42')).toEqual([]);
+  });
+
+  it('does not bridge a keyword to an issue number through an HTML comment', () => {
+    expect(extractClosingIssueRefs('Closes<!-- -->#42')).toEqual([]);
+    expect(extractClosingIssueRefs('Closes <!-- --> #42')).toEqual([42]);
+  });
+
+  it('does not bridge a keyword to an issue number through a fenced code block', () => {
+    const body = ['Closes', '```', 'note', '```', '#42'].join('\n');
+    expect(extractClosingIssueRefs(body)).toEqual([]);
+  });
+
+  it('does not bridge a keyword to an issue number through a blockquote', () => {
+    const body = ['Closes', '> quoted example', '#42'].join('\n');
+    expect(extractClosingIssueRefs(body)).toEqual([]);
+  });
+
+  it('ignores closing references after an unclosed code fence', () => {
+    expect(extractClosingIssueRefs('Closes #1\n```\nCloses #2\nFixes #3')).toEqual([1]);
+    expect(extractClosingIssueRefs('Closes #1\n~~~\nResolves #2')).toEqual([1]);
+  });
+
+  it('ignores closing references after an unclosed HTML comment', () => {
+    expect(extractClosingIssueRefs('Closes #1\n<!-- Closes #2\nFixes #3')).toEqual([1]);
+  });
+
+  it('requires a closing fence with a matching character and enough length', () => {
+    const body = [
+      '````',
+      'Closes #2',
+      '```',
+      'Fixes #3',
+      '~~~~',
+      'Resolves #4',
+      '````',
+      'Closes #1',
+    ].join('\n');
+    expect(extractClosingIssueRefs(body)).toEqual([1]);
+  });
+
+  it('accepts a closing fence longer than the opening fence', () => {
+    expect(extractClosingIssueRefs('```\nCloses #2\n````\nCloses #1')).toEqual([1]);
+    expect(extractClosingIssueRefs('~~~\nCloses #2\n~~~~\nCloses #1')).toEqual([1]);
+  });
+
+  it('ignores fenced code blocks indented by 0 to 3 spaces', () => {
+    const body = [
+      'Closes #1',
+      ' ```',
+      'Closes #2',
+      ' ```',
+      '  ```',
+      'Fixes #3',
+      '  ```',
+      '   ~~~',
+      'Resolves #4',
+      '   ~~~',
+      'Closes #5',
+    ].join('\n');
+    expect(extractClosingIssueRefs(body)).toEqual([1, 5]);
+  });
+
+  it('handles CRLF line endings in ignored regions', () => {
+    const body = [
+      'Closes #1',
+      '```',
+      'Closes #2',
+      '```',
+      '> Closes #3',
+      '<!-- Closes #4 -->',
+      'Closes #5',
+    ].join('\r\n');
+    expect(extractClosingIssueRefs(body)).toEqual([1, 5]);
+  });
+
+  it('does not pair inline code spans across paragraphs', () => {
+    const body = ['Use `foo', '', 'Closes #1', '', 'bar`'].join('\n');
+    expect(extractClosingIssueRefs(body)).toEqual([1]);
+    expect(extractClosingIssueRefs('Use `Closes #2\ncontinued` and Closes #1')).toEqual([1]);
+  });
 });
 
 describe('findMergedPullRequests (cycle window)', () => {
@@ -107,6 +265,21 @@ describe('findMergedPullRequests (cycle window)', () => {
     const result = await window(
       [pr(1, '2026-07-31T23:59:59Z'), pr(2, '2026-08-01T00:00:00Z'), pr(3, '2026-08-01T00:00:01Z')],
       '2026-08-01T00:00:00Z',
+    );
+    expect(result.prs.map((p) => p.number)).toEqual([2, 3]);
+  });
+
+  it('includes a PR merged at exactly `since` and excludes one merged 1ms before it', async () => {
+    // Millisecond precision at the boundary: the window is half-open, so the
+    // exact `since` instant is inside the cycle and `since - 1ms` is outside.
+    const since = '2026-08-01T00:00:00.000Z';
+    const result = await window(
+      [
+        pr(1, '2026-07-31T23:59:59.999Z'), // 1ms before since — excluded
+        pr(2, since),                       // exactly since — included
+        pr(3, '2026-08-01T00:00:00.001Z'), // 1ms after since — included
+      ],
+      since,
     );
     expect(result.prs.map((p) => p.number)).toEqual([2, 3]);
   });
@@ -141,6 +314,17 @@ describe('findMergedPullRequests (cycle window)', () => {
 
   it('fails loudly on an unparseable window boundary', async () => {
     await expect(window([pr(1, '2026-08-05T00:00:00Z')], 'yesterday')).rejects.toThrow(IngestError);
+  });
+
+  it('returns merged PRs in merged-time order regardless of API/repo order', async () => {
+    const result = await window(
+      [
+        pr(10, '2026-08-03T00:00:00Z', 'late'),
+        pr(11, '2026-08-02T00:00:00Z', 'early'),
+      ],
+      '2026-08-01T00:00:00Z',
+    );
+    expect(result.prs.map((p) => p.number)).toEqual([11, 10]);
   });
 });
 
@@ -204,5 +388,58 @@ describe('ingestCycle revert reporting', () => {
     );
     expect(cycle.revertedPrs).toEqual([]);
     expect(cycle.contributions).toHaveLength(1);
+  });
+});
+
+describe('ingestCycle', () => {
+  it('only emits contributions for merged PRs with closing keywords', async () => {
+    const stub = stubOctokit({
+      'acme/app': [
+        { ...pr(1, '2026-08-02T00:00:00Z'), body: 'Closes #1' },
+        { ...pr(2, '2026-08-02T00:00:00Z'), body: 'related to #2' }, // plain mention, not closed
+        { ...pr(3, null), body: 'Closes #3' }, // closed without merging
+      ],
+    });
+    const cycle = await ingestCycle(stub, REPOS, '2026-08-01T00:00:00Z');
+    expect(cycle.mergedPrCount).toBe(2);
+    expect(cycle.contributions).toHaveLength(1);
+    expect(cycle.contributions[0]).toMatchObject({
+      prNumber: 1,
+      prAuthor: 'octocat',
+      issueNumber: 1,
+    });
+  });
+
+  it('stops paging once a full page predates the window (updated-desc order)', async () => {
+    const calls: Array<Record<string, unknown>> = [];
+    // 150 PRs all merged/updated before the window: only the first page of
+    // 100 should be fetched, never the second.
+    const old = Array.from({ length: 150 }, (_, i) => pr(i + 1, '2026-07-01T00:00:00Z'));
+    const result = await findMergedPullRequests(
+      stubOctokit({ 'acme/app': old }, calls),
+      REPOS,
+      '2026-08-01T00:00:00Z',
+    );
+    expect(result.prs).toEqual([]);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ state: 'closed', sort: 'updated', direction: 'desc', page: 1 });
+  });
+
+  it('keeps paging while a page touches the boundary, dropping no in-window PR', async () => {
+    const calls: Array<Record<string, unknown>> = [];
+    // Page 1: 100 PRs updated exactly at the boundary (merged before it).
+    // Page 2: one PR merged inside the window. Boundary equality must not
+    // stop the crawl early.
+    const boundary = Array.from({ length: 100 }, (_, i) =>
+      pr(i + 1, '2026-07-15T00:00:00Z', 'octocat', '2026-08-01T00:00:00Z'),
+    );
+    const inWindow = pr(101, '2026-08-01T00:00:00Z', 'octocat', '2026-08-01T00:00:00Z');
+    const result = await findMergedPullRequests(
+      stubOctokit({ 'acme/app': [...boundary, inWindow] }, calls),
+      REPOS,
+      '2026-08-01T00:00:00Z',
+    );
+    expect(calls).toHaveLength(2);
+    expect(result.prs.map((p) => p.number)).toEqual([101]);
   });
 });

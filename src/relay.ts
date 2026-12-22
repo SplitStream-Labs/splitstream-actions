@@ -7,10 +7,12 @@ import {
   rpc,
   scValToBigInt,
   TimeoutInfinite,
+  Transaction,
   TransactionBuilder,
-  type Transaction,
   xdr,
 } from '@stellar/stellar-sdk';
+import { defaultRpcUrl } from './registry.js';
+import type { SplitstreamNetwork } from '../schemas/splitstream.schema.js';
 import { scvI128 } from './merkle.js';
 
 /**
@@ -52,6 +54,62 @@ export class RelayError extends Error {
  * signature is produced, unless the operator raises `max_fee` explicitly.
  */
 export const DEFAULT_MAX_FEE = 10_000_000n;
+
+export interface RelayContext {
+  server: rpc.Server;
+  vault: Contract;
+  keypair: Keypair;
+  rpcUrl: string;
+}
+
+/**
+ * Resolves the Soroban RPC endpoint. An explicit `rpc_url` input always wins
+ * over the per-network registry default.
+ */
+export function resolveRpcUrl(rpcUrlInput: string, network: SplitstreamNetwork): string {
+  return rpcUrlInput !== '' ? rpcUrlInput : defaultRpcUrl(network);
+}
+
+/**
+ * Builds the relay context (RPC server, vault contract, oracle keypair) for a
+ * non-dry-run cycle. Not called when `dryRun` is true.
+ */
+export function createRelayContext(opts: {
+  rpcUrlInput: string;
+  network: SplitstreamNetwork;
+  vaultContract: string;
+  oracleSecret: string;
+}): RelayContext {
+  const rpcUrl = resolveRpcUrl(opts.rpcUrlInput, opts.network);
+  const server = new rpc.Server(rpcUrl);
+  const vault = new Contract(opts.vaultContract);
+  const keypair = Keypair.fromSecret(opts.oracleSecret);
+  return { server, vault, keypair, rpcUrl };
+}
+
+/**
+ * Returns the relay context only when relaying is enabled. A dry run returns
+ * `undefined` before touching the Soroban server constructor or the oracle
+ * keypair, so it stays side-effect free and makes no network calls.
+ */
+export function createRelayContextForRun(opts: {
+  dryRun: boolean;
+  rpcUrlInput: string;
+  network: SplitstreamNetwork;
+  vaultContract: string;
+  oracleSecret: string | undefined;
+}): RelayContext | undefined {
+  if (opts.dryRun) return undefined;
+  if (opts.oracleSecret === undefined || opts.oracleSecret === '') {
+    throw new RelayError('ORACLE_SECRET_KEY is required when dry_run is false');
+  }
+  return createRelayContext({
+    rpcUrlInput: opts.rpcUrlInput,
+    network: opts.network,
+    vaultContract: opts.vaultContract,
+    oracleSecret: opts.oracleSecret,
+  });
+}
 
 export interface CycleInfo {
   /** 32-byte Merkle root of the payout manifest (BytesN<32>). */
@@ -359,6 +417,33 @@ export interface RelayResult {
 }
 
 /**
+ * Formats the Soroban simulation CPU and read/write footprint from a prepared
+ * transaction, or returns `null` when the envelope carries no Soroban data.
+ */
+export function formatSimulationFootprint(tx: Transaction): string | null {
+  const envelope = tx.toEnvelope();
+  if (envelope.type !== 'envelopeTypeTx') return null;
+  const ext = envelope.v1.tx.ext;
+  if (ext.type !== 'sorobanData') return null;
+  const { footprint, instructions, diskReadBytes, writeBytes } = ext.sorobanData.resources;
+  return (
+    `cpu=${instructions} instructions, ` +
+    `read_only=${footprint.readOnly.length} key(s), ` +
+    `read_write=${footprint.readWrite.length} key(s), ` +
+    `read_bytes=${diskReadBytes}, write_bytes=${writeBytes}`
+  );
+}
+
+function assertTransactionSource(tx: Transaction, expectedSource: string): void {
+  if (tx.source !== expectedSource) {
+    throw new RelayError(
+      `transaction source mismatch: built transaction source is ${tx.source}, ` +
+        `expected oracle account ${expectedSource}; refusing to sign`,
+    );
+  }
+}
+
+/**
  * Builds, signs, submits and confirms `post_cycle_root(cycle_id, root, total_amount)`.
  *
  * The oracle keypair comes from the `ORACLE_SECRET_KEY` secret (loaded by the
@@ -389,6 +474,8 @@ export async function relayCycleRoot(opts: {
   feeBumpKeypair?: Keypair;
   /** Maximum total fee (stroops) the relay may pay; defaults to DEFAULT_MAX_FEE. */
   maxFee?: bigint;
+  /** Optional override for post-relay readback verification (allows spying in tests). */
+  verifyPostedCycle?: typeof verifyPostedCycle;
 }): Promise<RelayResult> {
   const {
     server,
@@ -443,6 +530,7 @@ export async function relayCycleRoot(opts: {
     )
     .setTimeout(TimeoutInfinite)
     .build();
+  assertTransactionSource(tx, actualOracle);
 
   let prepared;
   try {
@@ -452,6 +540,10 @@ export async function relayCycleRoot(opts: {
       `prepareTransaction for post_cycle_root failed: ${describeRelayError(err)}`,
       { cause: err },
     );
+  }
+  const footprintSummary = formatSimulationFootprint(prepared);
+  if (footprintSummary !== null) {
+    core.info(`post_cycle_root simulation footprint: ${footprintSummary}`);
   }
 
   // Fee cap — checked before anything is signed. prepareTransaction folds the
@@ -464,6 +556,8 @@ export async function relayCycleRoot(opts: {
         `${maxFee} stroops; refusing to relay (raise the max_fee input to allow a higher fee)`,
     );
   }
+
+  assertTransactionSource(prepared, actualOracle);
 
   // Pin the ScVal bytes against the root buffer on the exact envelope that is
   // about to be signed — not on the arguments we believe we passed.
@@ -529,7 +623,8 @@ export async function relayCycleRoot(opts: {
   // A SUCCESS status only proves the call executed. Read the cycle back and
   // compare the stored root/amount before reporting the relay as complete —
   // this is what makes "relayed" mean "the chain agrees with the manifest".
-  const onChain = await verifyPostedCycle({
+  const verify = opts.verifyPostedCycle ?? verifyPostedCycle;
+  const onChain = await verify({
     server,
     vault,
     sourcePubkey: keypair.publicKey(),

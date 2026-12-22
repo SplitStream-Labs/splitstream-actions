@@ -1,5 +1,7 @@
 # For maintainers
 
+See the [cycle-close workflow input reference](./cycle-close-workflow.md) for every workflow input, repository variable, secret, and default. For relay simulation, timeout, and readback problems, use the [relay failure playbook](./relay-failure-playbook.md). To seed the audit trail for the first time or restore a missing cycle 0 manifest, follow [Backfilling the cycle 0 manifest](./cycle-0-manifest-backfill.md).
+
 ## Before the first cycle
 
 Three things must exist in the repo that runs the cycle, and **only** that repo
@@ -40,6 +42,8 @@ forced to `false`. `since` is not settable on this path.
 | `malware_scan` | `true` | Scan the checkout for malware indicators before computing the manifest; fails the run on high/critical findings. |
 
 The workflow requests `contents: write`, `issues: read`, `pull-requests: read`.
+It refuses to run in a fork before checkout or before any relay secret is
+passed to a step. Run cycle closes from the canonical repository.
 
 ### The unset-variable guard
 
@@ -53,9 +57,13 @@ by design the run fails with a clear action-level error
 (`cycle_id input is required when no previous cycle manifest exists`) if it is
 missing when there is nothing in `manifests/` yet. Note that a cycle-0 run
 cannot use the schedule path at all: `since` is required in that case and the
-schedule path never supplies it. Run cycle 0 manually.
+schedule path never supplies it. Run cycle 0 manually; the step-by-step procedure
+is in [Backfilling the cycle 0 manifest](./cycle-0-manifest-backfill.md).
 
 ## The registry — `.github/splitstream.yml`
+
+See the [Registry reference](./registry-reference.md) for every field's type,
+constraints, and a complete valid example.
 
 ```yaml
 version: 1
@@ -128,8 +136,13 @@ What to check in the log:
 - `ingested N merged PR(s) in window; M (PR, issue) contribution(s) with closing
   references` — N is PR volume, M is how many closing references were found.
 - `issues counted: handle=N, ...` — the denominator. Confirm nobody is missing.
-- Warnings for unregistered authors, each with their handle and issue count. Add
-  them to the registry before the real cycle; they are paid nothing this cycle.
+- Warnings for unregistered authors, each with their handle and issue count.
+  Add them to the registry before the real cycle; they are paid nothing this
+  cycle. The same list is emitted as the `unregistered_contributors` JSON output
+  (sorted, case-insensitively deduplicated) and appended to the job summary.
+- Warnings for PRs updated after merge (possible post-merge body edits), each
+  with the PR and `updated_at` timestamp — check whether closing keywords were
+  added after merge, since that changes payout math.
 - The summary line `pool=... totalIssuesClosed=... dustRemainder=... (left in
   vault), merkleRoot=...`. `dustRemainder` is expected to be small; a large one
   means the pool barely divides among the counts.
