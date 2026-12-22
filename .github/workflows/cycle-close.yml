@@ -22,6 +22,10 @@ on:
         description: "Compute manifest + Merkle root only; skip on-chain relay, queries, and the manifest commit."
         type: boolean
         default: false
+      simulate_relay:
+        description: "Relay dry-run: query the chain and simulate post_cycle_root (reports the resource fee) without submitting it or committing the manifest."
+        type: boolean
+        default: false
       commit_manifest:
         description: "Commit the generated manifest to this repo as the audit trail."
         type: boolean

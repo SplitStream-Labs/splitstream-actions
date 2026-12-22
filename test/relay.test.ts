@@ -160,6 +160,7 @@ describe('relay poll status handling (unit)', () => {
       vault: new Contract(VAULT_CONTRACT),
       keypair,
       expectedOracleAccount: keypair.publicKey(),
+      expectedVaultContract: VAULT_CONTRACT,
       networkPassphrase: networkPassphrase('testnet'),
       cycleId: 1,
       root,
@@ -283,7 +284,7 @@ describe('relay account lookup error handling (unit)', () => {
 
     await expect(query).rejects.toThrow(RelayError);
     await expect(query).rejects.toThrow(
-      `cannot load relay account ${sourcePubkey} from Soroban RPC: account not found`,
+      `relay account ${sourcePubkey} does not exist on testnet: fund it with XLM`,
     );
     await expect(query).rejects.toMatchObject({ name: 'RelayError', cause: rpcFailure });
     expect(simulateTransaction).not.toHaveBeenCalled();

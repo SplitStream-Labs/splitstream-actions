@@ -31,6 +31,16 @@ inputs:
       on-chain relay and any ledger/cycle queries. Used by self-tests.
     required: false
     default: "false"
+  simulate_relay:
+    description: >-
+      Relay dry-run: run the cycle against the chain exactly as a real run
+      (ORACLE_SECRET_KEY required, window inferred, sanity check), then only
+      simulate post_cycle_root and report success and the resource fee. The
+      transaction is never signed or submitted, no root is posted, and the
+      manifest is written as cycle-<id>.dry-run.json. Cannot be combined with
+      dry_run.
+    required: false
+    default: "false"
   config_path:
     description: >-
       Path to the contributor registry (splitstream.yml), relative to the repo
@@ -58,6 +68,15 @@ inputs:
       findings. Set to "false" to skip.
     required: false
     default: "true"
+  max_fee:
+    description: >-
+      Maximum total fee (stroops, as a string) the on-chain relay may pay for
+      post_cycle_root, including any fee-bump outer fee. The relay fails before
+      signing when the prepared transaction's fee exceeds this cap, so a fee
+      spike cannot drain the oracle (or fee-bump) account. Default is
+      10000000 stroops (1 XLM).
+    required: false
+    default: "10000000"
   exclude_authors:
     description: >-
       Optional comma-separated list of GitHub handles whose merged PRs should be
@@ -76,7 +95,11 @@ outputs:
   dust_remainder:
     description: "Undistributed pool remainder in stroops, left in the vault."
   dry_run:
-    description: "Whether the run was a dry run ('true' or 'false')."
+    description: "Whether the run posted nothing on-chain ('true' for dry_run and simulate_relay, else 'false')."
+  relay_simulated:
+    description: "Whether post_cycle_root was only simulated ('true' or 'false')."
+  simulated_resource_fee:
+    description: "Minimum Soroban resource fee (stroops) reported by the post_cycle_root simulation; set only with simulate_relay."
   unregistered_contributors:
     description: >-
       JSON array of PR authors who closed qualifying issues this cycle but are

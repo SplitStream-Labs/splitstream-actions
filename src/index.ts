@@ -1,6 +1,5 @@
 import * as core from '@actions/core';
 import { getOctokit } from '@actions/github';
-import { join } from 'node:path';
 import process from 'node:process';
 import { Keypair } from '@stellar/stellar-sdk';
 import { describeError, loadRegistry, networkPassphrase } from './registry.js';
@@ -12,10 +11,16 @@ import {
   buildManifestSummaryMarkdown,
   computePayouts,
   readLastManifestWindow,
-  writeManifestAtomically,
+  writeManifestFile,
 } from './manifest.js';
 import { buildMerkleRoot } from './merkle.js';
-import { createRelayContextForRun, queryCycleInfo, relayCycleRoot } from './relay.js';
+import {
+  DEFAULT_MAX_FEE,
+  createRelayContextForRun,
+  queryCycleInfo,
+  relayCycleRoot,
+  simulateCycleRoot,
+} from './relay.js';
 import { formatFinding, isBlocking, renderFindingsSummaryMarkdown, scanDirectory } from './scanner.js';
 
 /**
@@ -30,9 +35,12 @@ import { formatFinding, isBlocking, renderFindingsSummaryMarkdown, scanDirectory
  *      closing keyword qualifies.
  *   4. Compute payouts (floor formula over issue counts), dust remainder,
  *      Merkle root.
- *   5. Write the manifest to manifests/cycle-<id>.json as the audit trail.
+ *   5. Write the manifest to manifests/cycle-<id>.json as the audit trail —
+ *      refusing to rewrite an existing manifest with different content.
  *   6. Unless dry-run: relay post_cycle_root via Soroban RPC and confirm it
- *      landed; print the tx to the job summary.
+ *      landed; print the tx to the job summary. With simulate_relay, steps 2-5
+ *      run against the chain exactly as in a real run, but post_cycle_root is
+ *      only simulated (success + resource fee reported) and never submitted.
  */
 
 class ActionError extends Error {
@@ -74,12 +82,17 @@ function parseSince(input: string): string {
 async function main(): Promise<void> {
   const poolAmount = parseStroops(core.getInput('cycle_pool_amount', { required: true }).trim(), 'cycle_pool_amount');
   const dryRun = core.getBooleanInput('dry_run');
+  const simulateRelay = core.getBooleanInput('simulate_relay');
   const configPath = core.getInput('config_path') || '.github/splitstream.yml';
   const manifestDir = core.getInput('manifest_dir') || 'manifests';
   const rpcUrlInput = core.getInput('rpc_url');
   const cycleIdInput = core.getInput('cycle_id');
   const sinceInput = core.getInput('since');
   const malwareScan = core.getInput('malware_scan').trim() !== 'false';
+  const maxFee = parseStroops(
+    core.getInput('max_fee').trim() || DEFAULT_MAX_FEE.toString(),
+    'max_fee',
+  );
   const excludeAuthorsInput = core.getInput('exclude_authors');
   const excludedAuthors = excludeAuthorsInput
     .split(',')
@@ -89,6 +102,12 @@ async function main(): Promise<void> {
   const githubToken = process.env.GITHUB_TOKEN;
   if (githubToken === undefined || githubToken === '') {
     throw new ActionError('GITHUB_TOKEN environment variable is required');
+  }
+  if (dryRun && simulateRelay) {
+    throw new ActionError(
+      'dry_run and simulate_relay cannot both be true: dry_run skips every RPC call, ' +
+        'simulate_relay needs them to simulate post_cycle_root; pick one',
+    );
   }
   const oracleSecret = process.env.ORACLE_SECRET_KEY;
   if (!dryRun && (oracleSecret === undefined || oracleSecret === '')) {
@@ -215,11 +234,27 @@ async function main(): Promise<void> {
 
   // --- ingestion + issue counts ---
   const octokit = getOctokit(githubToken);
-  const { contributions, mergedPrCount, warnings } = await ingestCycle(octokit, registry.repos, sinceIso);
+  const { contributions, mergedPrCount, revertedPrs, warnings } = await ingestCycle(
+    octokit,
+    registry.repos,
+    sinceIso,
+  );
   for (const warning of warnings) core.warning(warning);
   core.info(
     `ingested ${mergedPrCount} merged PR(s) in window; ${contributions.length} (PR, issue) contribution(s) with closing references`,
   );
+  if (revertedPrs.length > 0) {
+    // Counts are never reduced by a revert — the policy is documented in
+    // docs/how-it-works.md and src/counts.ts. Surface every revert loudly so
+    // the decision to leave the count in place is visible in the run log.
+    core.warning(
+      `revert PR(s) merged in this window — per policy a revert never un-counts the issues it undoes; ` +
+        `counts below are unchanged (see docs/how-it-works.md):`,
+    );
+    for (const pr of revertedPrs) {
+      core.warning(`  - ${pr.owner}/${pr.repo}#${pr.number} by ${pr.author} ("${pr.title}")`);
+    }
+  }
 
   const { countsByGithub, unregistered, excluded } = countIssuesByContributor(
     contributions,
@@ -267,20 +302,27 @@ async function main(): Promise<void> {
     merkle,
   });
 
-  const manifestPath = join(manifestDir, dryRun ? `cycle-${cycleId}.dry-run.json` : `cycle-${cycleId}.json`);
-  writeManifestAtomically(manifestPath, manifest);
-  core.info(`wrote distribution manifest to ${manifestPath}`);
+  // A simulated relay posts nothing on-chain, so its manifest must never be
+  // mistaken for the audit trail: it gets the same never-counted .dry-run name.
+  const postsRoot = !dryRun && !simulateRelay;
+  const { path: manifestPath, wrote } = writeManifestFile({ manifestDir, manifest, dryRun: !postsRoot });
+  core.info(
+    wrote
+      ? `wrote distribution manifest to ${manifestPath}`
+      : `manifest ${manifestPath} already matches the computed distribution; audit trail left untouched`,
+  );
   core.info(
     `pool=${manifest.poolAmount} stroops, totalIssuesClosed=${manifest.totalIssuesClosed}, ` +
       `dustRemainder=${manifest.dustRemainder} stroops (left in vault), merkleRoot=${merkleRootHex}`,
   );
-  core.info(buildManifestSummaryMarkdown(manifest, { manifestPath, dryRun }));
+  core.info(buildManifestSummaryMarkdown(manifest, { manifestPath, dryRun: !postsRoot }));
 
   core.setOutput('cycle_id', String(cycleId));
   core.setOutput('manifest_path', manifestPath);
   core.setOutput('merkle_root', merkleRootHex);
   core.setOutput('dust_remainder', manifest.dustRemainder);
-  core.setOutput('dry_run', String(dryRun));
+  core.setOutput('dry_run', String(!postsRoot));
+  core.setOutput('relay_simulated', String(simulateRelay));
 
   // --- relay (skip in dry-run) ---
   if (dryRun) {
@@ -290,6 +332,42 @@ async function main(): Promise<void> {
 
   const { server, vault, keypair } = relayContext!;
   const totalAmount = payouts.entries.reduce((sum, entry) => sum + BigInt(entry.amount), 0n);
+
+  if (simulateRelay) {
+    const simulation = await simulateCycleRoot({
+      server,
+      vault,
+      keypair,
+      expectedOracleAccount: registry.oracleAccount,
+      expectedVaultContract: registry.vaultContract,
+      networkPassphrase: networkPassphrase(registry.network),
+      cycleId,
+      root: merkle.root,
+      totalAmount,
+    });
+    core.info(
+      `simulate_relay=true: post_cycle_root(${cycleId}) simulation succeeded — NOT submitted, nothing posted on-chain ` +
+        `(minResourceFee=${simulation.minResourceFee} stroops, estimatedFee=${simulation.estimatedFee} stroops, ` +
+        `latestLedger=${simulation.latestLedger})`,
+    );
+    core.setOutput('simulated_resource_fee', simulation.minResourceFee);
+    await core.summary
+      .addHeading('Relay simulated (not submitted)')
+      .addTable([
+        ['cycle', 'total_amount', 'min resource fee', 'estimated fee', 'latest ledger'],
+        [
+          String(cycleId),
+          totalAmount.toString(),
+          simulation.minResourceFee,
+          simulation.estimatedFee,
+          String(simulation.latestLedger),
+        ],
+      ])
+      .addRaw(`Merkle root: \`${merkleRootHex}\` — manifest: \`${manifestPath}\` (not committed)`)
+      .write();
+    return;
+  }
+
   const feeBumpSecret = process.env.FEE_BUMP_SECRET_KEY;
   const feeBumpKeypair = feeBumpSecret !== undefined && feeBumpSecret !== '' ? Keypair.fromSecret(feeBumpSecret) : undefined;
   const relayResult = await relayCycleRoot({
@@ -303,6 +381,7 @@ async function main(): Promise<void> {
     root: merkle.root,
     totalAmount,
     feeBumpKeypair,
+    maxFee,
   });
   core.info(
     `relayed merkle root on-chain: tx=${relayResult.hash} status=${relayResult.status} ledger=${relayResult.ledger}`,
@@ -329,7 +408,25 @@ async function main(): Promise<void> {
       .addRaw('Add them to the registry before the next cycle to be paid.');
   }
 
+  const uniqueWarnings = deduplicateWarnings(warnings);
+  if (uniqueWarnings.length > 0) {
+    summary.addHeading('Ingestion warnings').addList(uniqueWarnings);
+  }
+
   await summary.write();
+}
+
+/** Deduplicates ingestion warning strings while preserving first-seen order. */
+export function deduplicateWarnings(warnings: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const unique: string[] = [];
+  for (const warning of warnings) {
+    if (!seen.has(warning)) {
+      seen.add(warning);
+      unique.push(warning);
+    }
+  }
+  return unique;
 }
 
 async function run(): Promise<void> {

@@ -30,6 +30,42 @@ describe('malware scanner', () => {
     expect(scanText('b.js', "require('https://evil.test/mod.js')\n").some((f) => f.rule === 'remote-require')).toBe(true);
   });
 
+  it('flags child_process calls with shell: true and an interpolated command', () => {
+    const cases = [
+      "spawn(`git log ${ref}`, { shell: true });",
+      "execSync(`rm -rf ${dir}`, { stdio: 'inherit', shell: true })",
+      "child_process.exec(`echo ${name}`, { shell: true }, cb)",
+      "cp.spawnSync('ls ' + userDir, [], { shell: true })",
+      "execFile(`./run ${arg}`, [], {shell:true})",
+    ];
+    for (const line of cases) {
+      const findings = scanText('a.ts', `${line}\n`).filter((f) => f.rule === 'shell-injection');
+      expect(findings, line).toHaveLength(1);
+      expect(findings[0]?.severity).toBe('high');
+      expect(isBlocking(findings[0]!)).toBe(true);
+    }
+  });
+
+  it('does not flag child_process calls without interpolation or without shell: true', () => {
+    const clean = [
+      "spawn('git', ['log', ref], { shell: true });",
+      'spawn(`git log --oneline`, { shell: true });',
+      "spawn(`git log ${ref}`, { shell: false });",
+      "execFileSync('git', ['log', ref]);",
+      'spawn(`git log ${ref}`);',
+    ];
+    for (const line of clean) {
+      expect(scanText('a.ts', `${line}\n`).some((f) => f.rule === 'shell-injection'), line).toBe(false);
+    }
+  });
+
+  it('matches the shell-injection rule quickly on long unterminated lines', () => {
+    const line = `spawn(\`${'${x} '.repeat(2_000)}`;
+    const started = Date.now();
+    expect(scanText('a.ts', `${line}\n`).some((f) => f.rule === 'shell-injection')).toBe(false);
+    expect(Date.now() - started).toBeLessThan(500);
+  });
+
   it('flags bidi control characters', () => {
     expect(scanText('a.ts', 'const x = "\u202E";\n').some((f) => f.rule === 'bidi-control')).toBe(true);
   });

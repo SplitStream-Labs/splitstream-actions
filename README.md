@@ -111,6 +111,13 @@ tracked repos, inside the cycle window.** That is the whole rule.
   (`unregistered_contributors` — a sorted JSON array of `{ github, issues,
   repos[] }`) and added to the job summary, alongside the existing warning
   logs.
+- **A revert PR never un-counts.** If a merged PR's work is later reverted, the
+  issues it closed stay counted — counts record close events inside the window,
+  a revert does not reopen the issue, and cycles are already settled in git
+  history and on-chain. Reverts are detected and warned about in the run log so
+  the decision stays visible; corrections belong to a later cycle, not to the
+  math of a computed one (see
+  [how-it-works.md](docs/how-it-works.md#revert-prs)).
 
 The formula, applied in BigInt, never JS number:
 
@@ -132,7 +139,9 @@ GITHUB_TOKEN / ORACLE_SECRET ┘                                                
 
 0. **Malware scan** — unless `malware_scan: false`, static-scans the checkout
    for leaked keys, download-and-run shell lines, reverse shells, cryptominers,
-   obfuscated `eval`, remote code loading, and Unicode bidi-control characters.
+   obfuscated `eval`, remote code loading, Unicode bidi-control characters,
+   `.npmrc` registry overrides pointing at unknown hosts, and long
+   high-entropy strings that look like credentials.
    High/critical findings fail the run; low/medium ones are warnings.
 1. **Registry** — loads and zod-validates `.github/splitstream.yml`. Any
    malformed strkey, duplicate handle, empty repo list, or missing
@@ -158,13 +167,17 @@ GITHUB_TOKEN / ORACLE_SECRET ┘                                                
    [count-based payout rule](#the-count-based-payout-rule) is applied per
    contributor. The leaf format is unchanged by that formula: the contract only
    ever verifies `(address, amount)` pairs, so the formula never enters the leaf.
+   Two payout entries resolving to the same Stellar address fail the run before
+   any tree is built — two leaves for one wallet would make that payee's claim
+   ambiguous.
 5. **Manifest + Merkle** — the distribution manifest is written atomically
    (temp file in the same directory, then rename) to
    `manifests/cycle-<id>.json` **before** any relay, so the on-chain root is
-   always independently reproducible from a file in git history. The Merkle
-   leaves are `sha256(Address XDR || i128 XDR)` — byte-identical to
-   splitstream-core's `merkle::leaf_hash` (see
-   [Merkle leaf format](#merkle-leaf-format)).
+   always independently reproducible from a file in git history. An existing
+   `cycle-<id>.json` is never rewritten with different content: a byte-identical
+   rerun is a no-op, anything else fails the run. The Merkle leaves are
+   `sha256(Address XDR || i128 XDR)` — byte-identical to splitstream-core's
+   `merkle::leaf_hash` (see [Merkle leaf format](#merkle-leaf-format)).
 6. **Relay** — unless `dry_run`, builds and signs
    `post_cycle_root(cycle_id, root, total_amount)` with the oracle keypair,
    submits via Soroban RPC, **polls until the transaction lands**, and fails the
@@ -172,9 +185,14 @@ GITHUB_TOKEN / ORACLE_SECRET ┘                                                
    resolve to the registry's `oracleAccount` — a mismatch fails loudly instead of
       relaying from the wrong identity — and the relay target's contract id is
    asserted to equal the registry's `vaultContract` before anything is signed,
-   so a typo or stale vault id cannot reach the wrong contract. The tx hash + ledger are written to the job
+   so a typo or stale vault id cannot reach the wrong contract. Before signing,
+   the ScVal bytes in the transaction envelope are pinned byte-for-byte against
+   the Merkle root buffer, and the total fee must fit under the `max_fee` input
+   (default 10,000,000 stroops = 1 XLM) so a fee spike cannot drain the oracle
+   account. The tx hash + ledger are written to the job
    summary. An optional `FEE_BUMP_SECRET_KEY` wraps the tx in a fee bump when
-   the relay account's own balance is a concern. Once the transaction lands, the
+   the relay account's own balance is a concern — the bump's outer fee is
+   capped by `max_fee` too. Once the transaction lands, the
    action reads `get_cycle_info(cycleId)` back and fails unless the stored root
    and `total_amount` are exactly what it submitted — a `SUCCESS` status alone
    does not prove the right vault stored the right root.
@@ -297,8 +315,10 @@ per-cycle configuration comes from repo variables:
 
 The workflow commits the generated manifest (`manifests/cycle-<id>.json`) as the
 audit trail and pushes it — the on-chain root must always be reproducible from
-git history. Manual runs can pass `dry_run: true` to self-test without touching
-the chain. Each run also uploads its generated manifest as an artifact for 90
+git history. Cycle 0 has no previous manifest, so it must be seeded manually and
+can be backfilled from the run artifact; see
+[Backfilling the cycle 0 manifest](docs/cycle-0-manifest-backfill.md). Manual
+runs can pass `dry_run: true` to self-test without touching the chain. Each run also uploads its generated manifest as an artifact for 90
 days. A dry run dispatched from an open PR's exact head commit posts or updates a
 comment with the computed cycle id, Merkle root, and dust remainder. The
 `malware_scan` dispatch input can be disabled only for a reviewed false positive.
@@ -313,13 +333,18 @@ See [`action.yml`](action.yml) for the full reference. Key inputs:
 | `cycle_id` | cycle 0 / dry runs | Cycle id for the manifest and relay; otherwise inferred from the committed `manifests/` audit trail (last cycle + 1). |
 | `since` | cycle 0 / dry runs | Cycle start boundary (ISO 8601); otherwise taken from the last committed manifest's `generatedAt`. |
 | `dry_run` | no | Compute manifest + Merkle root only; skip queries and relay. |
+| `simulate_relay` | no | Relay dry-run: run against the chain, then simulate `post_cycle_root` and report success and the resource fee — never signed or submitted. Not combinable with `dry_run`. |
 | `config_path` | no | Path to the registry (default `.github/splitstream.yml`). |
 | `rpc_url` | no | Soroban RPC override; defaults from `network`. |
 | `manifest_dir` | no | Manifest output dir (default `manifests`). |
 | `malware_scan` | no | Scan the checkout for malware indicators before building the manifest and fail on high/critical findings (default `true`). |
+| `max_fee` | no | Maximum total fee (stroops) the relay may pay for `post_cycle_root`, including a fee-bump outer fee; the run fails before signing above the cap (default `10000000` = 1 XLM). |
 | `exclude_authors` | no | Optional comma-separated list of GitHub handles whose merged PRs are excluded from issue counts and the payout denominator (e.g. maintainer cleanup PRs). |
 
-Outputs: `cycle_id`, `manifest_path`, `merkle_root`, `dust_remainder`, `dry_run`, `unregistered_contributors`.
+Outputs: `cycle_id`, `manifest_path`, `merkle_root`, `dust_remainder`, `dry_run`
+(`true` whenever nothing was posted on-chain), `relay_simulated`,
+`simulated_resource_fee` (only with `simulate_relay`), and
+`unregistered_contributors`.
 
 ### Secrets / environment
 
@@ -356,6 +381,9 @@ The action is the **producer** of this format; [splitstream-sdk-cli] consumes it
   "merkleRoot": "hex-encoded-32-byte-root"
 }
 ```
+
+The machine-readable JSON Schema for this format is
+[`schemas/distribution-manifest.schema.json`](schemas/distribution-manifest.schema.json).
 
 All amounts are decimal strings (stroops). `totalIssuesClosed` is the sum of
 `entries[].issuesClosed` — the payout denominator. `dustRemainder` is always
@@ -394,10 +422,25 @@ reproducible from the manifest alone. [`contracts/vault/src/merkle.rs`](contract
 implements exactly this and is pinned to the same fixture; a relocation or
 re-implementation of the contract must keep both.
 
+Proofs are generated from the same tree: `buildMerkleProof(entries, stellar,
+amount?)` returns the proven leaf, its index, the sibling path bottom-up, and a
+direction per sibling (`'left'` means the pair folds as
+`sha256(sibling || hash)`). `merkleProofForIndex(tree, index)` does the same for
+an already-built tree, and `verifyMerkleProofPath(proof)` folds the path back to
+the root using the recorded directions. The sibling list is exactly the
+`proof: Vec<BytesN<32>>` that
+`credit_claim(contributor, cycle_id, amount, proof)` takes; directions are extra
+metadata for consumers that verify without sorting. A promoted odd node has no
+sibling at its level, so that level contributes no entry. For the
+contract-facing sorted-pair check, `getMerkleProof(tree, stellar, amount)`
+returns just the sibling list and `verifyMerkleProof(stellar, amount, proof,
+root)` folds it without needing directions.
+
 The cross-language golden test (`test/merkle.test.ts` +
 `test/fixtures/merkle.golden.json`) pins the leaf hash and tree roots; see
-[CONTRIBUTING.md](CONTRIBUTING.md#merkle-golden-fixture) for the verified
-2026-09-10 cross-check against splitstream-core's Rust test suite.
+[CONTRIBUTING.md](CONTRIBUTING.md#regenerating-the-fixture) for how to regenerate
+the fixture on both the TypeScript and Rust sides in one commit, and for the
+verified 2026-09-10 cross-check against splitstream-core's Rust test suite.
 
 ## Contract interface (relay target)
 
