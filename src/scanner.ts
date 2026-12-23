@@ -9,7 +9,9 @@ import { basename, join, relative } from 'node:path';
  * patterns: leaked credentials, obfuscated code execution, download-and-run
  * shell payloads, reverse shells, cryptominers, remote code loading, and
  * Unicode bidi-control characters used to hide code. Findings carry a
- * severity; callers decide the policy (the Action fails on high/critical).
+ * severity; callers decide the policy via a severity threshold (by default
+ * the Action fails on high/critical; `malware_scan_severity_threshold` moves
+ * the bar).
  */
 
 export type Severity = 'low' | 'medium' | 'high' | 'critical';
@@ -297,6 +299,61 @@ function snippetOf(line: string): string {
   return trimmed.length > 160 ? `${trimmed.slice(0, 157)}...` : trimmed;
 }
 
+/** Minimum length of a suppression reason, after trimming. */
+export const MIN_SUPPRESSION_REASON_LENGTH = 10;
+
+interface ValidSuppression {
+  valid: true;
+  scope: 'line' | 'next-line';
+  rule: string;
+  reason: string;
+}
+
+type Suppression = ValidSuppression | { valid: false; problem: string };
+
+const SUPPRESSION_MARKER = /\bsplitstream-scan-ignore(-next-line)?(?=[ \t]|$)[ \t]*([A-Za-z0-9][A-Za-z0-9-]*)?[ \t]*([^\n]*)$/;
+
+/**
+ * Parses an inline suppression comment on one line, if any:
+ *
+ *   <code>  // splitstream-scan-ignore <rule-id> -- <reason>
+ *   // splitstream-scan-ignore-next-line <rule-id> -- <reason>
+ *
+ * The first form waives `<rule-id>` on its own line, the second on the line
+ * right after it. Exactly one rule is waived per comment, and the reason is
+ * mandatory (at least MIN_SUPPRESSION_REASON_LENGTH chars). Trailing block
+ * comment closers (`*\/`, `-->`) are not part of the reason. A marker with no
+ * rule id, an unknown rule id, no `--` before the reason, or a missing or
+ * too-short reason suppresses nothing and is reported as
+ * `invalid-suppression` (medium). The marker must be followed by whitespace
+ * or end the line, so prose that merely mentions it is not a marker.
+ */
+function parseSuppression(line: string): Suppression | undefined {
+  if (!line.includes('splitstream-scan-ignore')) return undefined;
+  const match = SUPPRESSION_MARKER.exec(line);
+  if (match === null) return undefined;
+  const scope = match[1] === undefined ? 'line' : 'next-line';
+  const rule = match[2] ?? '';
+  const rest = (match[3] ?? '').replace(/\s*(?:\*\/|-->)\s*$/, '');
+  if (rest !== '' && !rest.startsWith('--')) {
+    return { valid: false, problem: 'Suppression comment must separate the reason with "--"' };
+  }
+  const reason = rest.replace(/^--/, '').trim();
+  if (rule === '') {
+    return { valid: false, problem: 'Suppression comment must name the rule id it waives' };
+  }
+  if (!SCAN_RULES.some((entry) => entry.id === rule) && !EXTRA_SUPPRESSIBLE_RULES.includes(rule)) {
+    return { valid: false, problem: `Suppression comment names unknown rule "${rule}"` };
+  }
+  if (reason.length < MIN_SUPPRESSION_REASON_LENGTH) {
+    return {
+      valid: false,
+      problem: `Suppression of ${rule} needs a reason ("-- <why this is safe>", at least ${MIN_SUPPRESSION_REASON_LENGTH} chars)`,
+    };
+  }
+  return { valid: true, scope, rule, reason };
+}
+
 /**
  * Scans one text payload and returns every rule match.
  *
@@ -306,6 +363,9 @@ function snippetOf(line: string): string {
  * (`scan-limit` / `scan-timeout`) so unscanned content is reported, never
  * silently treated as clean.
  */
+/** Line-level rules outside SCAN_RULES that a suppression comment may name. */
+const EXTRA_SUPPRESSIBLE_RULES: readonly string[] = ['high-entropy-string'];
+
 export function scanText(file: string, content: string, options: ScanOptions = {}): Finding[] {
   const maxLineLength = options.maxLineLength ?? 10_000;
   const maxScanMs = options.maxScanMsPerFile ?? 1_000;
@@ -340,9 +400,39 @@ export function scanText(file: string, content: string, options: ScanOptions = {
         snippet: snippetOf(rawLine),
       });
     }
+    const marker = parseSuppression(rawLine);
+    if (marker !== undefined && !marker.valid) {
+      findings.push({
+        file,
+        line: i + 1,
+        rule: 'invalid-suppression',
+        severity: 'medium',
+        message: marker.problem,
+        snippet: snippetOf(rawLine),
+      });
+    }
+    const previous = i > 0 ? parseSuppression(lines[i - 1]!) : undefined;
+    const active = [
+      marker?.valid && marker.scope === 'line' ? marker : undefined,
+      previous?.valid && previous.scope === 'next-line' ? previous : undefined,
+    ].filter((entry): entry is ValidSuppression => entry !== undefined);
     for (const rule of SCAN_RULES) {
       rule.pattern.lastIndex = 0;
       if (!rule.pattern.test(line)) continue;
+      const suppression = active.find((entry) => entry.rule === rule.id);
+      if (suppression !== undefined) {
+        // Kept as a low (non-blocking) finding so reviewers still see what
+        // was waived and why in annotations and the job summary.
+        findings.push({
+          file,
+          line: i + 1,
+          rule: 'suppressed',
+          severity: 'low',
+          message: `${rule.id} (${rule.severity}) suppressed: ${suppression.reason}`,
+          snippet: snippetOf(line),
+        });
+        continue;
+      }
       findings.push({
         file,
         line: i + 1,
@@ -354,7 +444,17 @@ export function scanText(file: string, content: string, options: ScanOptions = {
     }
     if (checkEntropy) {
       const token = findHighEntropyToken(line);
-      if (token !== undefined) {
+      const suppression = active.find((entry) => entry.rule === 'high-entropy-string');
+      if (token !== undefined && suppression !== undefined) {
+        findings.push({
+          file,
+          line: i + 1,
+          rule: 'suppressed',
+          severity: 'low',
+          message: `high-entropy-string (medium) suppressed: ${suppression.reason}`,
+          snippet: snippetOf(line),
+        });
+      } else if (token !== undefined) {
         findings.push({
           file,
           line: i + 1,
@@ -501,8 +601,42 @@ export function scanGitHistory(repoDir: string, options: HistoryScanOptions = {}
   return findings;
 }
 
-export function isBlocking(finding: Finding): boolean {
-  return finding.severity === 'high' || finding.severity === 'critical';
+/** Severities from least to most severe. */
+export const SEVERITIES: readonly Severity[] = ['low', 'medium', 'high', 'critical'];
+
+/** Findings at or above this severity block a run unless configured otherwise. */
+export const DEFAULT_SEVERITY_THRESHOLD: Severity = 'high';
+
+/**
+ * Parses the severity threshold input (case-insensitive, surrounding
+ * whitespace ignored). Empty means the default (`high`). Anything other than
+ * low, medium, high, or critical throws, so a typo never silently loosens the
+ * scan.
+ */
+export function parseSeverityThreshold(value: string | undefined): Severity {
+  const normalized = (value ?? '').trim().toLowerCase();
+  if (normalized === '') return DEFAULT_SEVERITY_THRESHOLD;
+  if (!(SEVERITIES as readonly string[]).includes(normalized)) {
+    throw new Error(
+      `invalid malware scan severity threshold "${value}" (expected one of ${SEVERITIES.join(', ')})`,
+    );
+  }
+  return normalized as Severity;
+}
+
+/** The severities that block at `threshold`, joined for messages: "high/critical". */
+export function blockingSeveritiesLabel(threshold: Severity = DEFAULT_SEVERITY_THRESHOLD): string {
+  return SEVERITIES.slice(SEVERITIES.indexOf(threshold)).join('/');
+}
+
+/**
+ * True when the finding's severity is at or above `threshold` (default
+ * `high`, i.e. high and critical block; `medium` also blocks medium findings;
+ * `critical` blocks only critical ones). Findings below the threshold are
+ * warnings only.
+ */
+export function isBlocking(finding: Finding, threshold: Severity = DEFAULT_SEVERITY_THRESHOLD): boolean {
+  return SEVERITIES.indexOf(finding.severity) >= SEVERITIES.indexOf(threshold);
 }
 
 export function formatFinding(finding: Finding): string {
@@ -520,15 +654,19 @@ function escapeTableCell(value: string): string {
  * (`core.summary`), so reviewers see them on the run page. Rows are capped;
  * any overflow is reported as a count, never silently dropped.
  */
-export function renderFindingsSummaryMarkdown(findings: Finding[], maxRows = 50): string {
+export function renderFindingsSummaryMarkdown(
+  findings: Finding[],
+  maxRows = 50,
+  threshold: Severity = DEFAULT_SEVERITY_THRESHOLD,
+): string {
   const lines: string[] = ['## Malware scan findings', ''];
   if (findings.length === 0) {
     lines.push('No findings.');
     return lines.join('\n');
   }
-  const blocking = findings.filter(isBlocking).length;
+  const blocking = findings.filter((finding) => isBlocking(finding, threshold)).length;
   lines.push(
-    `${findings.length} finding(s), ${blocking} blocking (high/critical).`,
+    `${findings.length} finding(s), ${blocking} blocking (${blockingSeveritiesLabel(threshold)}).`,
     '',
     '| File | Line | Severity | Rule | Message |',
     '| --- | ---: | --- | --- | --- |',
@@ -543,4 +681,40 @@ export function renderFindingsSummaryMarkdown(findings: Finding[], maxRows = 50)
     lines.push('', `…and ${findings.length - maxRows} more finding(s) not shown.`);
   }
   return lines.join('\n');
+}
+
+/** One finding in the machine-readable JSON report. */
+export interface JsonReportFinding {
+  file: string;
+  line: number;
+  rule: string;
+  severity: Severity;
+  message: string;
+}
+
+/** Machine-readable scan report, emitted by `scan --format json`. */
+export interface JsonReport {
+  version: 1;
+  total: number;
+  blocking: number;
+  findings: JsonReportFinding[];
+}
+
+/**
+ * Builds the JSON report for tooling. Each finding carries exactly file, line,
+ * rule, severity, and message; snippets are left out so leaked secrets are
+ * never copied into a report artifact. Findings keep scan order.
+ */
+export function buildJsonReport(findings: Finding[]): JsonReport {
+  return {
+    version: 1,
+    total: findings.length,
+    blocking: findings.filter((finding) => isBlocking(finding)).length,
+    findings: findings.map(({ file, line, rule, severity, message }) => ({ file, line, rule, severity, message })),
+  };
+}
+
+/** Serializes the JSON report (pretty-printed, trailing newline). */
+export function renderFindingsJson(findings: Finding[]): string {
+  return `${JSON.stringify(buildJsonReport(findings), null, 2)}\n`;
 }

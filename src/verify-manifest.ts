@@ -15,9 +15,12 @@ function listCycleManifests(dir: string): string[] {
   try {
     entries = readdirSync(dir, { withFileTypes: true });
   } catch (err) {
-    throw new ManifestError(`cannot read manifest directory '${dir}': ${describeError(err)}`, {
-      cause: err,
-    });
+    throw new ManifestError(
+      `cannot read manifest directory '${dir}': ${describeError(err)}; ` +
+        `repair the audit trail by checking that the directory exists and is readable ` +
+        `(or restore it from git history)`,
+      { cause: err },
+    );
   }
 
   const manifests = entries
@@ -33,7 +36,11 @@ function listCycleManifests(dir: string): string[] {
     .map((item) => join(dir, item.name));
 
   if (manifests.length === 0) {
-    throw new ManifestError(`no cycle-<id>.json manifests found in '${dir}'`);
+    throw new ManifestError(
+      `no cycle-<id>.json manifests found in '${dir}'; ` +
+        `repair the audit trail by restoring the committed manifests from git history ` +
+        `or passing a manifest file/directory explicitly`,
+    );
   }
   return manifests;
 }
@@ -58,11 +65,16 @@ function resolveTargets(args: string[], cwd: string): string[] {
     stat = statSync(path);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
-      throw new ManifestError(`manifest path does not exist: '${path}'`);
+      throw new ManifestError(
+        `manifest path does not exist: '${path}'; ` +
+          `repair the audit trail by restoring the file from git history or correcting the path`,
+      );
     }
-    throw new ManifestError(`cannot access manifest path '${path}': ${describeError(err)}`, {
-      cause: err,
-    });
+    throw new ManifestError(
+      `cannot access manifest path '${path}': ${describeError(err)}; ` +
+        `repair the audit trail by checking the path's permissions or restoring it from git history`,
+      { cause: err },
+    );
   }
   return stat.isDirectory() ? listCycleManifests(path) : [path];
 }
@@ -94,18 +106,23 @@ export function runVerifyManifestCli(
       try {
         raw = readFileSync(target, 'utf8');
       } catch (err) {
-        throw new ManifestError(`cannot read manifest '${target}': ${describeError(err)}`, {
-          cause: err,
-        });
+        throw new ManifestError(
+          `cannot read manifest '${target}': ${describeError(err)}; ` +
+            `repair the audit trail by checking that the file exists and is readable ` +
+            `(or restore it from git history)`,
+          { cause: err },
+        );
       }
 
       let parsed: unknown;
       try {
         parsed = JSON.parse(raw);
       } catch (err) {
-        throw new ManifestError(`manifest '${target}' is not valid JSON: ${describeError(err)}`, {
-          cause: err,
-        });
+        throw new ManifestError(
+          `manifest '${target}' is not valid JSON: ${describeError(err)}; ` +
+            `repair the audit trail by fixing the JSON syntax (or restoring it from git history)`,
+          { cause: err },
+        );
       }
 
       const { manifest, computedRoot } = verifyManifest(parsed, { source: target });

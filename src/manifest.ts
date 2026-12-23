@@ -163,23 +163,36 @@ function assertUniquePayoutAddresses(entries: PayoutEntry[]): void {
   }
 }
 
+const AUDIT_TRAIL_GUIDE = 'see docs/manifest-audit-and-rollback.md';
+
+function repairAuditTrail(path: string, action: string): string {
+  return (
+    `repair the audit trail by ${action} (or restore '${path}' from git history); ` +
+    `${AUDIT_TRAIL_GUIDE}`
+  );
+}
+
 /** Reads and parses one manifest file, failing loudly with its path on any problem. */
 function readManifestJson(path: string): unknown {
   let raw: string;
   try {
     raw = readFileSync(path, 'utf8');
   } catch (err) {
-    throw new ManifestError(`cannot read committed manifest '${path}': ${describeError(err)}`, {
-      cause: err,
-    });
+    throw new ManifestError(
+      `cannot read committed manifest '${path}' (file): ${describeError(err)}; ` +
+        repairAuditTrail(path, 'checking that the file exists and is readable'),
+      { cause: err },
+    );
   }
 
   try {
     return JSON.parse(raw);
   } catch (err) {
-    throw new ManifestError(`committed manifest '${path}' is not valid JSON: ${describeError(err)}`, {
-      cause: err,
-    });
+    throw new ManifestError(
+      `committed manifest '${path}' is not valid JSON (file): ${describeError(err)}; ` +
+        repairAuditTrail(path, 'fixing the JSON syntax'),
+      { cause: err },
+    );
   }
 }
 
@@ -202,7 +215,9 @@ export function readLastManifestWindow(manifestDir: string): ManifestWindow | nu
       return null; // no audit trail yet — this is cycle 0
     }
     throw new ManifestError(
-      `cannot read manifest directory '${manifestDir}': ${describeError(err)}`,
+      `cannot read manifest directory '${manifestDir}': ${describeError(err)}; ` +
+        `repair the audit trail by checking that '${manifestDir}' exists and is readable ` +
+        `(or restore it from git history); ${AUDIT_TRAIL_GUIDE}`,
       { cause: err },
     );
   }
@@ -221,7 +236,10 @@ export function readLastManifestWindow(manifestDir: string): ManifestWindow | nu
   const parsed = readManifestJson(path);
 
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new ManifestError(`committed manifest '${path}' must be a JSON object`);
+    throw new ManifestError(
+      `committed manifest '${path}' has invalid top-level value (field: manifest): expected a JSON object; ` +
+        repairAuditTrail(path, 'replacing the file content with a JSON object'),
+    );
   }
 
   // Legacy manifests predate the version field. Keep the cycle-window audit
@@ -229,21 +247,29 @@ export function readLastManifestWindow(manifestDir: string): ManifestWindow | nu
   const version = (parsed as { version?: unknown }).version;
   if (version !== undefined && version !== MANIFEST_FORMAT_VERSION) {
     throw new ManifestError(
-      `committed manifest '${path}' has unsupported version ${JSON.stringify(version)}; ` +
-        `expected ${MANIFEST_FORMAT_VERSION}`,
+      `committed manifest '${path}' has invalid field 'version': unsupported version ` +
+        `${JSON.stringify(version)}; expected ${MANIFEST_FORMAT_VERSION}; ` +
+        repairAuditTrail(path, `setting version to ${MANIFEST_FORMAT_VERSION}`),
     );
   }
 
   const cycleId = (parsed as { cycleId?: unknown }).cycleId;
   if (cycleId !== lastCycleId) {
     throw new ManifestError(
-      `committed manifest '${path}' has cycleId=${cycleId}; filename and content disagree`,
+      `committed manifest '${path}' has invalid field 'cycleId': cycleId=${String(cycleId)} ` +
+        `disagrees with filename id ${lastCycleId}; ` +
+        repairAuditTrail(
+          path,
+          `restoring the original cycleId or renaming the file to cycle-${String(cycleId)}.json`,
+        ),
     );
   }
   const generatedAt = (parsed as { generatedAt?: unknown }).generatedAt;
   if (typeof generatedAt !== 'string' || Number.isNaN(Date.parse(generatedAt))) {
     throw new ManifestError(
-      `committed manifest '${path}' is missing a valid generatedAt timestamp`,
+      `committed manifest '${path}' has invalid field 'generatedAt': expected a valid ISO 8601 ` +
+        `timestamp; ` +
+        repairAuditTrail(path, 'fixing generatedAt to a valid ISO 8601 timestamp'),
     );
   }
   return { cycleId: lastCycleId, generatedAt };
@@ -288,7 +314,11 @@ export function validateManifest(
 ): DistributionManifest {
   const label = manifestLabel(options);
   const fail = (message: string): never => {
-    throw new ManifestError(`${label}: ${message}`);
+    const repair =
+      options.source === undefined
+        ? 'repair the manifest and re-run verification'
+        : `repair '${options.source}' (or restore it from git history) and re-run verification`;
+    throw new ManifestError(`${label}: ${message}; ${repair} (${AUDIT_TRAIL_GUIDE})`);
   };
 
   if (!isRecord(raw)) fail('must be a JSON object');
@@ -351,11 +381,26 @@ export function validateManifest(
     if (!isDecimalString(item.amount)) {
       fail(`entries[${index}].amount must be a non-negative decimal string (stroops)`);
     }
+    let proof: string[] | undefined;
+    if (item.proof !== undefined) {
+      if (
+        !Array.isArray(item.proof) ||
+        item.proof.some(
+          (sibling) => typeof sibling !== 'string' || !/^[0-9a-fA-F]{64}$/.test(sibling),
+        )
+      ) {
+        fail(
+          `entries[${index}].proof must be an array of 64-character hex Merkle proof siblings`,
+        );
+      }
+      proof = item.proof as string[];
+    }
     return {
       github: item.github as string,
       stellar: item.stellar as string,
       issuesClosed: item.issuesClosed as number,
       amount: item.amount as string,
+      ...(proof === undefined ? {} : { proof }),
     };
   });
 
@@ -403,8 +448,13 @@ export function verifyManifest(
 
   const storedRoot = manifest.merkleRoot.toLowerCase();
   if (storedRoot !== computedRoot) {
+    const repair =
+      options.source === undefined
+        ? 'repair the manifest merkleRoot or entries and re-run verification'
+        : `repair '${options.source}' (or restore it from git history) and re-run verification`;
     throw new ManifestError(
-      `${label}: merkleRoot mismatch: stored ${storedRoot}, re-derived ${computedRoot}`,
+      `${label}: merkleRoot mismatch: stored ${storedRoot}, re-derived ${computedRoot}; ` +
+        `${repair} (${AUDIT_TRAIL_GUIDE})`,
     );
   }
   return { manifest, computedRoot };
@@ -585,8 +635,12 @@ export function writeManifestFile(opts: {
     });
     if (validated.cycleId !== opts.manifest.cycleId) {
       throw new ManifestError(
-        `existing manifest '${path}' has cycleId=${validated.cycleId}; refusing to overwrite it with ` +
-          `cycle ${opts.manifest.cycleId}`,
+        `existing manifest '${path}' has invalid field 'cycleId': cycleId=${validated.cycleId}; ` +
+          `refusing to overwrite it with cycle ${opts.manifest.cycleId}; ` +
+          repairAuditTrail(
+            path,
+            `restoring the original cycleId or writing the new cycle to cycle-${opts.manifest.cycleId}.json`,
+          ),
       );
     }
     if (!isDeepStrictEqual(existing, opts.manifest)) {

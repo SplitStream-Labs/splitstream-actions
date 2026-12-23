@@ -291,6 +291,109 @@ describe('readLastManifestWindow (cycle-window detection)', () => {
   });
 });
 
+describe('corrupt audit trail remediation hints (#98)', () => {
+  function auditDir(files: Record<string, string>): string {
+    const dir = mkdtempSync(join(tmpdir(), 'splitstream-audit-'));
+    for (const [name, content] of Object.entries(files)) {
+      writeFileSync(join(dir, name), content);
+    }
+    return dir;
+  }
+
+  function expectAuditError(
+    dir: string,
+    pattern: RegExp,
+    field: string,
+  ): void {
+    try {
+      readLastManifestWindow(dir);
+      expect.unreachable('corrupt audit trail must throw');
+    } catch (err) {
+      expect(err).toBeInstanceOf(ManifestError);
+      const message = (err as Error).message;
+      expect(message).toMatch(pattern);
+      expect(message).toContain(join(dir, 'cycle-2.json'));
+      expect(message).toContain(field);
+      expect(message).toMatch(/repair|restore/);
+      expect(message).toContain('git history');
+    }
+  }
+
+  it('names the file, failing generatedAt field, and repair steps', () => {
+    const dir = auditDir({
+      'cycle-2.json': JSON.stringify({ version: 1, cycleId: 2, generatedAt: 'nope' }),
+    });
+    try {
+      expectAuditError(dir, /valid ISO 8601 timestamp/, 'generatedAt');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('names the file, failing version field, and repair steps', () => {
+    const dir = auditDir({
+      'cycle-2.json': JSON.stringify({
+        version: 9,
+        cycleId: 2,
+        generatedAt: '2026-09-08T00:00:00.000Z',
+      }),
+    });
+    try {
+      expectAuditError(dir, /unsupported version 9/, 'version');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('names the file, failing cycleId field, and how to reconcile the filename', () => {
+    const dir = auditDir({
+      'cycle-2.json': JSON.stringify({
+        version: 1,
+        cycleId: 3,
+        generatedAt: '2026-09-08T00:00:00.000Z',
+      }),
+    });
+    try {
+      expectAuditError(dir, /cycleId=3.*filename id 2/, 'cycleId');
+      const message = (() => {
+        try {
+          readLastManifestWindow(dir);
+          return '';
+        } catch (err) {
+          return (err as Error).message;
+        }
+      })();
+      expect(message).toContain('cycle-3.json');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('names the file and repair steps for malformed JSON', () => {
+    const dir = auditDir({ 'cycle-2.json': '{not json' });
+    try {
+      expectAuditError(dir, /not valid JSON/, 'JSON');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('names the file and repair steps when the manifest is not a JSON object', () => {
+    const dir = auditDir({ 'cycle-2.json': '[]' });
+    try {
+      expectAuditError(dir, /expected a JSON object/, 'manifest');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('adds source file and repair hints to validateManifest errors', () => {
+    expect(() =>
+      validateManifest({ version: 1, cycleId: -1 }, { source: 'manifests/cycle-4.json' }),
+    ).toThrow(/manifests\/cycle-4\.json.*repair|manifests\/cycle-4\.json.*restore/);
+  });
+});
+
 describe('distribution manifest JSON schema (#93)', () => {
   const manifestJsonSchema = JSON.parse(
     readFileSync(join(import.meta.dirname, '..', 'schemas', 'distribution-manifest.schema.json'), 'utf8'),

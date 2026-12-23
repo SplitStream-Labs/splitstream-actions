@@ -191,21 +191,49 @@ export function getMerkleProof(
   return proof;
 }
 
+/** A 32-byte hash as raw bytes or as a 64-character hex string. */
+export type MerkleHash = Buffer | string;
+
+function toHash32(value: MerkleHash, label: string): Buffer {
+  if (typeof value === 'string') {
+    if (!/^[0-9a-fA-F]{64}$/.test(value)) {
+      throw new MerkleError(`${label} must be 32 bytes encoded as exactly 64 hex characters`);
+    }
+    return Buffer.from(value, 'hex');
+  }
+  if (!Buffer.isBuffer(value) || value.length !== 32) {
+    throw new MerkleError(`${label} must be a 32-byte hash`);
+  }
+  return value;
+}
+
 /**
  * Verifies a sorted-pair Merkle proof for `(stellarPubkey, amount)` against
  * `root`, mirroring `contracts/vault/src/merkle.rs::verify_proof`.
+ *
+ * Returns `true` only when folding every sibling into the leaf hash reproduces
+ * `root`. A tampered sibling, wrong amount, truncated or extended proof, or a
+ * different root returns `false`. Siblings and `root` may be raw `Buffer`s or
+ * 64-character hex strings (the manifest proof format). Malformed hashes and
+ * invalid leaf inputs throw `MerkleError`.
  */
 export function verifyMerkleProof(
   stellarPubkey: string,
   amount: bigint,
-  proof: readonly Buffer[],
-  root: Buffer,
+  proof: readonly MerkleHash[],
+  root: MerkleHash,
 ): boolean {
+  if (!Array.isArray(proof)) {
+    throw new MerkleError('proof must be an array of 32-byte sibling hashes');
+  }
+  const rootBytes = toHash32(root, 'root');
+  const siblings = proof.map((sibling, index) => toHash32(sibling, `proof[${index}]`));
+
   let hash = leafHash(stellarPubkey, amount);
-  for (const sibling of proof) {
+  for (const sibling of siblings) {
     hash = hashSortedPair(hash, sibling);
   }
-  return hash.equals(root);
+  return hash.equals(rootBytes);
 }
 
 /** Which side of a pair a sibling sits on. `'left'` folds as sha256(sibling || hash). */

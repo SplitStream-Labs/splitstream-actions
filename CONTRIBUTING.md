@@ -73,7 +73,7 @@ src/registry.ts              loads + validates splitstream.yml
 src/ingest.ts                Octokit: merged PRs + closing refs (no label reading)
 src/counts.ts                distinct closed issues per contributor
 src/manifest.ts              floor payout formula + dust remainder + manifest
-src/merkle.ts                leaf XDR hashing + sorted-pair tree
+src/merkle.ts                leaf XDR hashing, sorted-pair tree, proof gen + verify
 src/relay.ts                 Soroban RPC: cycle query, build/sign/submit/confirm
 schemas/splitstream.schema.ts  zod schema (exported for reuse/tests)
 schemas/distribution-manifest.schema.json  JSON Schema for distribution manifests
@@ -92,6 +92,7 @@ npm run scan        # malware scan of the checkout — CI runs this on every PR
 npm run scan -- --history            # also scan every line ever added in git history
 npm run scan -- --history=main..HEAD # limit the history scan to a revision range
 npm run scan -- --sarif scan.sarif   # write findings as SARIF 2.1.0 for GitHub code scanning
+npm run scan -- --format json   # same scan, findings as a JSON report on stdout
 
 cargo test --workspace   # contract unit tests (incl. cross-language Merkle golden)
 cargo fmt --all -- --check

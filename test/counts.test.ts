@@ -350,6 +350,70 @@ describe('countIssuesByContributor', () => {
   });
 });
 
+describe('deduplication of issues closed by multiple merged PRs (#79)', () => {
+  it('counts an issue once when two merged PRs from the same contributor in the same repo close it', () => {
+    const attribution = countIssuesByContributor(
+      [
+        contribution({ prNumber: 10, prAuthor: 'octocat', issueNumber: 42 }),
+        contribution({ prNumber: 11, prAuthor: 'octocat', issueNumber: 42 }),
+      ],
+      REGISTRY,
+    );
+    expect(attribution.countsByGithub.get('octocat')).toBe(1);
+    expect(attribution.countsByGithub.size).toBe(1);
+    expect(attribution.unregistered).toEqual([]);
+  });
+
+  it('keeps each other issue from both PRs while deduplicating the shared issue', () => {
+    const attribution = countIssuesByContributor(
+      [
+        contribution({ prNumber: 10, prAuthor: 'octocat', issueNumber: 42 }),
+        contribution({ prNumber: 10, prAuthor: 'octocat', issueNumber: 43 }),
+        contribution({ prNumber: 11, prAuthor: 'octocat', issueNumber: 42 }),
+        contribution({ prNumber: 11, prAuthor: 'octocat', issueNumber: 44 }),
+      ],
+      REGISTRY,
+    );
+    expect(attribution.countsByGithub.get('octocat')).toBe(3);
+    expect([...attribution.countsByGithub.keys()]).toEqual(['octocat']);
+  });
+
+  it('deduplicates the same issue for an unregistered contributor too', () => {
+    const attribution = countIssuesByContributor(
+      [
+        contribution({ prNumber: 10, prAuthor: 'guest-dev', issueNumber: 7 }),
+        contribution({ prNumber: 11, prAuthor: 'GUEST-DEV', issueNumber: 7 }),
+      ],
+      REGISTRY,
+    );
+    expect(attribution.countsByGithub.size).toBe(0);
+    expect(attribution.unregistered).toEqual([
+      {
+        github: 'guest-dev',
+        issues: 1,
+        repos: ['your-org/splitstream-core'],
+      },
+    ]);
+  });
+
+  it('feeds the deduplicated count into the payout denominator once', () => {
+    const attribution = countIssuesByContributor(
+      [
+        contribution({ prNumber: 10, prAuthor: 'octocat', issueNumber: 42 }),
+        contribution({ prNumber: 11, prAuthor: 'octocat', issueNumber: 42 }),
+        contribution({ prNumber: 12, prAuthor: 'some-dev', issueNumber: 43 }),
+      ],
+      REGISTRY,
+    );
+    const payouts = computePayouts(attribution.countsByGithub, REGISTRY, 100n);
+    expect(payouts.totalIssuesClosed).toBe(2);
+    expect(payouts.entries.map((entry) => [entry.github, entry.amount])).toEqual([
+      ['octocat', '50'],
+      ['some-dev', '50'],
+    ]);
+  });
+});
+
 describe('revert policy (a revert never un-counts)', () => {
   it('leaves the original count in place when the same author reverts the PR later', () => {
     const attribution = countIssuesByContributor(

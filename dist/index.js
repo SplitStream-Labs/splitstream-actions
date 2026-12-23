@@ -104447,16 +104447,39 @@ function getMerkleProof(tree, stellarPubkey, amount) {
     }
     return proof;
 }
+function toHash32(value, label) {
+    if (typeof value === 'string') {
+        if (!/^[0-9a-fA-F]{64}$/.test(value)) {
+            throw new merkle_MerkleError(`${label} must be 32 bytes encoded as exactly 64 hex characters`);
+        }
+        return Buffer.from(value, 'hex');
+    }
+    if (!Buffer.isBuffer(value) || value.length !== 32) {
+        throw new merkle_MerkleError(`${label} must be a 32-byte hash`);
+    }
+    return value;
+}
 /**
  * Verifies a sorted-pair Merkle proof for `(stellarPubkey, amount)` against
  * `root`, mirroring `contracts/vault/src/merkle.rs::verify_proof`.
+ *
+ * Returns `true` only when folding every sibling into the leaf hash reproduces
+ * `root`. A tampered sibling, wrong amount, truncated or extended proof, or a
+ * different root returns `false`. Siblings and `root` may be raw `Buffer`s or
+ * 64-character hex strings (the manifest proof format). Malformed hashes and
+ * invalid leaf inputs throw `MerkleError`.
  */
 function verifyMerkleProof(stellarPubkey, amount, proof, root) {
+    if (!Array.isArray(proof)) {
+        throw new merkle_MerkleError('proof must be an array of 32-byte sibling hashes');
+    }
+    const rootBytes = toHash32(root, 'root');
+    const siblings = proof.map((sibling, index) => toHash32(sibling, `proof[${index}]`));
     let hash = leafHash(stellarPubkey, amount);
-    for (const sibling of proof) {
+    for (const sibling of siblings) {
         hash = hashSortedPair(hash, sibling);
     }
-    return hash.equals(root);
+    return hash.equals(rootBytes);
 }
 /**
  * Sibling path for the leaf at `index`, matching the proof format the contract
@@ -104623,6 +104646,11 @@ function assertUniquePayoutAddresses(entries) {
         ownerByAddress.set(key, entry.github);
     }
 }
+const AUDIT_TRAIL_GUIDE = 'see docs/manifest-audit-and-rollback.md';
+function repairAuditTrail(path, action) {
+    return (`repair the audit trail by ${action} (or restore '${path}' from git history); ` +
+        `${AUDIT_TRAIL_GUIDE}`);
+}
 /** Reads and parses one manifest file, failing loudly with its path on any problem. */
 function readManifestJson(path) {
     let raw;
@@ -104630,17 +104658,15 @@ function readManifestJson(path) {
         raw = (0,external_node_fs_namespaceObject.readFileSync)(path, 'utf8');
     }
     catch (err) {
-        throw new ManifestError(`cannot read committed manifest '${path}': ${describeError(err)}`, {
-            cause: err,
-        });
+        throw new ManifestError(`cannot read committed manifest '${path}' (file): ${describeError(err)}; ` +
+            repairAuditTrail(path, 'checking that the file exists and is readable'), { cause: err });
     }
     try {
         return JSON.parse(raw);
     }
     catch (err) {
-        throw new ManifestError(`committed manifest '${path}' is not valid JSON: ${describeError(err)}`, {
-            cause: err,
-        });
+        throw new ManifestError(`committed manifest '${path}' is not valid JSON (file): ${describeError(err)}; ` +
+            repairAuditTrail(path, 'fixing the JSON syntax'), { cause: err });
     }
 }
 /**
@@ -104662,7 +104688,9 @@ function readLastManifestWindow(manifestDir) {
         if (err.code === 'ENOENT') {
             return null; // no audit trail yet — this is cycle 0
         }
-        throw new ManifestError(`cannot read manifest directory '${manifestDir}': ${describeError(err)}`, { cause: err });
+        throw new ManifestError(`cannot read manifest directory '${manifestDir}': ${describeError(err)}; ` +
+            `repair the audit trail by checking that '${manifestDir}' exists and is readable ` +
+            `(or restore it from git history); ${AUDIT_TRAIL_GUIDE}`, { cause: err });
     }
     // cycle-<id>.json only — dry-run artifacts (cycle-<id>.dry-run.json) never count.
     const ids = entries
@@ -104677,22 +104705,28 @@ function readLastManifestWindow(manifestDir) {
     const path = (0,external_node_path_namespaceObject.join)(manifestDir, `cycle-${lastCycleId}.json`);
     const parsed = readManifestJson(path);
     if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        throw new ManifestError(`committed manifest '${path}' must be a JSON object`);
+        throw new ManifestError(`committed manifest '${path}' has invalid top-level value (field: manifest): expected a JSON object; ` +
+            repairAuditTrail(path, 'replacing the file content with a JSON object'));
     }
     // Legacy manifests predate the version field. Keep the cycle-window audit
     // trail readable for them, but never silently accept an unsupported version.
     const version = parsed.version;
     if (version !== undefined && version !== MANIFEST_FORMAT_VERSION) {
-        throw new ManifestError(`committed manifest '${path}' has unsupported version ${JSON.stringify(version)}; ` +
-            `expected ${MANIFEST_FORMAT_VERSION}`);
+        throw new ManifestError(`committed manifest '${path}' has invalid field 'version': unsupported version ` +
+            `${JSON.stringify(version)}; expected ${MANIFEST_FORMAT_VERSION}; ` +
+            repairAuditTrail(path, `setting version to ${MANIFEST_FORMAT_VERSION}`));
     }
     const cycleId = parsed.cycleId;
     if (cycleId !== lastCycleId) {
-        throw new ManifestError(`committed manifest '${path}' has cycleId=${cycleId}; filename and content disagree`);
+        throw new ManifestError(`committed manifest '${path}' has invalid field 'cycleId': cycleId=${String(cycleId)} ` +
+            `disagrees with filename id ${lastCycleId}; ` +
+            repairAuditTrail(path, `restoring the original cycleId or renaming the file to cycle-${String(cycleId)}.json`));
     }
     const generatedAt = parsed.generatedAt;
     if (typeof generatedAt !== 'string' || Number.isNaN(Date.parse(generatedAt))) {
-        throw new ManifestError(`committed manifest '${path}' is missing a valid generatedAt timestamp`);
+        throw new ManifestError(`committed manifest '${path}' has invalid field 'generatedAt': expected a valid ISO 8601 ` +
+            `timestamp; ` +
+            repairAuditTrail(path, 'fixing generatedAt to a valid ISO 8601 timestamp'));
     }
     return { cycleId: lastCycleId, generatedAt };
 }
@@ -104718,7 +104752,10 @@ function isDecimalString(value) {
 function validateManifest(raw, options = {}) {
     const label = manifestLabel(options);
     const fail = (message) => {
-        throw new ManifestError(`${label}: ${message}`);
+        const repair = options.source === undefined
+            ? 'repair the manifest and re-run verification'
+            : `repair '${options.source}' (or restore it from git history) and re-run verification`;
+        throw new ManifestError(`${label}: ${message}; ${repair} (${AUDIT_TRAIL_GUIDE})`);
     };
     if (!isRecord(raw))
         fail('must be a JSON object');
@@ -104777,11 +104814,20 @@ function validateManifest(raw, options = {}) {
         if (!isDecimalString(item.amount)) {
             fail(`entries[${index}].amount must be a non-negative decimal string (stroops)`);
         }
+        let proof;
+        if (item.proof !== undefined) {
+            if (!Array.isArray(item.proof) ||
+                item.proof.some((sibling) => typeof sibling !== 'string' || !/^[0-9a-fA-F]{64}$/.test(sibling))) {
+                fail(`entries[${index}].proof must be an array of 64-character hex Merkle proof siblings`);
+            }
+            proof = item.proof;
+        }
         return {
             github: item.github,
             stellar: item.stellar,
             issuesClosed: item.issuesClosed,
             amount: item.amount,
+            ...(proof === undefined ? {} : { proof }),
         };
     });
     return {
@@ -104815,7 +104861,11 @@ function verifyManifest(raw, options = {}) {
     }
     const storedRoot = manifest.merkleRoot.toLowerCase();
     if (storedRoot !== computedRoot) {
-        throw new ManifestError(`${label}: merkleRoot mismatch: stored ${storedRoot}, re-derived ${computedRoot}`);
+        const repair = options.source === undefined
+            ? 'repair the manifest merkleRoot or entries and re-run verification'
+            : `repair '${options.source}' (or restore it from git history) and re-run verification`;
+        throw new ManifestError(`${label}: merkleRoot mismatch: stored ${storedRoot}, re-derived ${computedRoot}; ` +
+            `${repair} (${AUDIT_TRAIL_GUIDE})`);
     }
     return { manifest, computedRoot };
 }
@@ -104950,8 +105000,9 @@ function writeManifestFile(opts) {
             allowLegacyUnversioned: true,
         });
         if (validated.cycleId !== opts.manifest.cycleId) {
-            throw new ManifestError(`existing manifest '${path}' has cycleId=${validated.cycleId}; refusing to overwrite it with ` +
-                `cycle ${opts.manifest.cycleId}`);
+            throw new ManifestError(`existing manifest '${path}' has invalid field 'cycleId': cycleId=${validated.cycleId}; ` +
+                `refusing to overwrite it with cycle ${opts.manifest.cycleId}; ` +
+                repairAuditTrail(path, `restoring the original cycleId or writing the new cycle to cycle-${opts.manifest.cycleId}.json`));
         }
         if (!(0,external_node_util_.isDeepStrictEqual)(existing, opts.manifest)) {
             throw new ManifestError(`refusing to overwrite existing manifest '${path}' with different content: the committed ` +
@@ -105028,6 +105079,24 @@ const DEFAULT_MAX_FEE = 10000000n;
  */
 function resolveRpcUrl(rpcUrlInput, network) {
     return rpcUrlInput !== '' ? rpcUrlInput : defaultRpcUrl(network);
+}
+/**
+ * Best-effort extraction of the RPC endpoint for error messages. Prefers the
+ * explicit `rpcUrl` option (threaded from RelayContext) and falls back to the
+ * SDK server's public `serverURL`, so even direct callers that only pass a
+ * server get the endpoint named on failures.
+ */
+function resolveServerRpcUrl(server, rpcUrl) {
+    if (rpcUrl !== undefined && rpcUrl !== '')
+        return rpcUrl;
+    const candidate = server.serverURL;
+    if (candidate === undefined)
+        return undefined;
+    return typeof candidate === 'string' ? candidate : candidate.toString();
+}
+function rpcUrlSuffix(server, rpcUrl) {
+    const url = resolveServerRpcUrl(server, rpcUrl);
+    return url === undefined ? '' : ` (RPC URL: ${url})`;
 }
 /**
  * Builds the relay context (RPC server, vault contract, oracle keypair) for a
@@ -105190,8 +105259,9 @@ function parseCycleInfo(retval) {
  * contract has no record for that cycle. Throws on RPC/auth errors — we never
  * guess when the chain is unreachable.
  */
-async function queryCycleInfo(server, vault, sourcePubkey, networkPassphrase, cycleId) {
-    const account = await loadRelayAccount(server, sourcePubkey, networkPassphrase);
+async function queryCycleInfo(server, vault, sourcePubkey, networkPassphrase, cycleId, rpcUrl) {
+    const suffix = rpcUrlSuffix(server, rpcUrl);
+    const account = await loadRelayAccount(server, sourcePubkey, networkPassphrase, rpcUrl);
     const tx = new transaction_builder/* TransactionBuilder */.Qc(account, { fee: transaction_builder/* BASE_FEE */.hJ, networkPassphrase })
         .addOperation(vault.call('get_cycle_info', scvU64(cycleId)))
         .setTimeout(transaction_builder/* TimeoutInfinite */.KU)
@@ -105201,10 +105271,10 @@ async function queryCycleInfo(server, vault, sourcePubkey, networkPassphrase, cy
         simulation = await server.simulateTransaction(tx);
     }
     catch (err) {
-        throw new RelayError(`get_cycle_info simulation failed: ${describeRelayError(err)}`, { cause: err });
+        throw new RelayError(`get_cycle_info simulation failed: ${describeRelayError(err)}${suffix}`, { cause: err });
     }
     if ('error' in simulation) {
-        throw new RelayError(`get_cycle_info simulation failed: ${simulation.error}`);
+        throw new RelayError(`get_cycle_info simulation failed: ${simulation.error}${suffix}`);
     }
     // A successful invocation always carries a return value — Option::None is
     // an explicit ScVal void. A missing one is not "no cycle": it is a reply we
@@ -105226,7 +105296,7 @@ async function queryCycleInfo(server, vault, sourcePubkey, networkPassphrase, cy
  * Throws {@link RelayError} on a missing cycle or any mismatch.
  */
 async function verifyPostedCycle(opts) {
-    const info = await queryCycleInfo(opts.server, opts.vault, opts.sourcePubkey, opts.networkPassphrase, opts.cycleId);
+    const info = await queryCycleInfo(opts.server, opts.vault, opts.sourcePubkey, opts.networkPassphrase, opts.cycleId, opts.rpcUrl);
     if (info === null) {
         throw new RelayError(`post_cycle_root(${opts.cycleId}) confirmed but get_cycle_info(${opts.cycleId}) returned no cycle; ` +
             `the transaction may have hit a different contract than the registry's vaultContract`);
@@ -105262,17 +105332,18 @@ function ledgerCloseTimeSeconds(raw) {
     return value;
 }
 /** Close time (ISO 8601) of a specific ledger, via RPC getLedgers. */
-async function ledgerCloseTime(server, ledgerSeq) {
+async function ledgerCloseTime(server, ledgerSeq, rpcUrl) {
+    const suffix = rpcUrlSuffix(server, rpcUrl);
     let response;
     try {
         response = await server.getLedgers({ startLedger: ledgerSeq, pagination: { limit: 1 } });
     }
     catch (err) {
-        throw new RelayError(`cannot read ledger ${ledgerSeq} close time from Soroban RPC: ${describeRelayError(err)}`, { cause: err });
+        throw new RelayError(`cannot read ledger ${ledgerSeq} close time from Soroban RPC: ${describeRelayError(err)}${suffix}`, { cause: err });
     }
     const ledger = response.ledgers[0];
     if (ledger === undefined || ledger.sequence !== ledgerSeq) {
-        throw new RelayError(`Soroban RPC returned no ledger ${ledgerSeq} (oldest available: ${response.oldestLedger})`);
+        throw new RelayError(`Soroban RPC returned no ledger ${ledgerSeq} (oldest available: ${response.oldestLedger})${suffix}`);
     }
     return new Date(ledgerCloseTimeSeconds(ledger.ledgerCloseTime) * 1000).toISOString();
 }
@@ -105326,6 +105397,7 @@ async function relayCycleRoot(opts) {
     if (maxFee <= 0n) {
         throw new RelayError(`max_fee must be a positive number of stroops, got ${maxFee}`);
     }
+    const suffix = rpcUrlSuffix(server, opts.rpcUrl);
     const tx = await buildPostCycleRootTx(opts);
     const actualOracle = keypair.publicKey();
     assertTransactionSource(tx, actualOracle);
@@ -105334,7 +105406,7 @@ async function relayCycleRoot(opts) {
         prepared = await server.prepareTransaction(tx);
     }
     catch (err) {
-        throw new RelayError(`prepareTransaction for post_cycle_root failed: ${describeRelayError(err)}`, { cause: err });
+        throw new RelayError(`prepareTransaction for post_cycle_root failed: ${describeRelayError(err)}${suffix}`, { cause: err });
     }
     const footprintSummary = formatSimulationFootprint(prepared);
     if (footprintSummary !== null) {
@@ -105372,10 +105444,10 @@ async function relayCycleRoot(opts) {
         sent = await server.sendTransaction(toSubmit);
     }
     catch (err) {
-        throw new RelayError(`sendTransaction for post_cycle_root failed: ${describeRelayError(err)}`, { cause: err });
+        throw new RelayError(`sendTransaction for post_cycle_root failed: ${describeRelayError(err)}${suffix}`, { cause: err });
     }
     if (sent.status === 'ERROR') {
-        throw new RelayError(`Soroban RPC rejected post_cycle_root (hash=${sent.hash}, status=${sent.status}); inspect the RPC response for details`);
+        throw new RelayError(`Soroban RPC rejected post_cycle_root (hash=${sent.hash}, status=${sent.status}); inspect the RPC response for details${suffix}`);
     }
     info(`post_cycle_root submitted (hash=${sent.hash}, status=${sent.status}); awaiting confirmation...`);
     let confirmed;
@@ -105383,11 +105455,11 @@ async function relayCycleRoot(opts) {
         confirmed = await server.pollTransaction(sent.hash, { attempts: 90 });
     }
     catch (err) {
-        throw new RelayError(`post_cycle_root transaction ${sent.hash} was not confirmed in time: ${describeRelayError(err)}`, { cause: err });
+        throw new RelayError(`post_cycle_root transaction ${sent.hash} was not confirmed in time: ${describeRelayError(err)}${suffix}`, { cause: err });
     }
     if (confirmed.status !== api/* Api */.j.GetTransactionStatus.SUCCESS) {
         const ledger = confirmed.status === api/* Api */.j.GetTransactionStatus.FAILED ? ` (ledger=${confirmed.ledger})` : '';
-        throw new RelayError(`post_cycle_root transaction ${sent.hash} did not land: status=${confirmed.status}${ledger}; inspect the transaction on an explorer`);
+        throw new RelayError(`post_cycle_root transaction ${sent.hash} did not land: status=${confirmed.status}${ledger}; inspect the transaction on an explorer${suffix}`);
     }
     // A SUCCESS status only proves the call executed. Read the cycle back and
     // compare the stored root/amount before reporting the relay as complete —
@@ -105401,6 +105473,7 @@ async function relayCycleRoot(opts) {
         cycleId,
         root,
         totalAmount,
+        ...(opts.rpcUrl === undefined ? {} : { rpcUrl: opts.rpcUrl }),
     });
     info(`verified on-chain: cycle ${cycleId} root and total_amount match the manifest ` +
         `(posted_at=${onChain.postedAt}, claims_started=${onChain.claimsStarted})`);
@@ -105419,21 +105492,22 @@ async function relayCycleRoot(opts) {
  * would not submit cleanly is never reported as a success.
  */
 async function simulateCycleRoot(opts) {
+    const suffix = rpcUrlSuffix(opts.server, opts.rpcUrl);
     const tx = await buildPostCycleRootTx(opts);
     let simulation;
     try {
         simulation = await opts.server.simulateTransaction(tx);
     }
     catch (err) {
-        throw new RelayError(`post_cycle_root simulation failed: ${describeRelayError(err)}`, { cause: err });
+        throw new RelayError(`post_cycle_root simulation failed: ${describeRelayError(err)}${suffix}`, { cause: err });
     }
     if (api/* Api */.j.isSimulationError(simulation)) {
-        throw new RelayError(`post_cycle_root simulation failed: ${simulation.error}; a real relay would be rejected`);
+        throw new RelayError(`post_cycle_root simulation failed: ${simulation.error}; a real relay would be rejected${suffix}`);
     }
     if (api/* Api */.j.isSimulationRestore(simulation)) {
         throw new RelayError(`post_cycle_root simulation needs archived ledger entries restored first ` +
             `(restore resource fee ${simulation.restorePreamble.minResourceFee} stroops); ` +
-            `restore the vault's state before relaying`);
+            `restore the vault's state before relaying${suffix}`);
     }
     const minResourceFee = simulation.minResourceFee;
     if (!/^\d+$/.test(minResourceFee)) {
@@ -105474,7 +105548,7 @@ async function buildPostCycleRootTx(opts) {
         throw new RelayError(`oracle identity mismatch: ORACLE_SECRET_KEY resolves to ${actualOracle}, ` +
             `but the registry's oracleAccount is ${expectedOracleAccount}; refusing to relay`);
     }
-    const account = await loadRelayAccount(server, actualOracle, networkPassphrase);
+    const account = await loadRelayAccount(server, actualOracle, networkPassphrase, opts.rpcUrl);
     return new transaction_builder/* TransactionBuilder */.Qc(account, { fee: transaction_builder/* BASE_FEE */.hJ, networkPassphrase })
         .addOperation(vault.call('post_cycle_root', scvU64(cycleId), 
     // Explicit Bytes(32) — the same value assertRootArgPinned() re-reads
@@ -105489,7 +105563,8 @@ async function buildPostCycleRootTx(opts) {
  * mistake: the SDK reports it as an opaque `Account not found: G...`, so it is
  * translated into a message that says what to do about it.
  */
-async function loadRelayAccount(server, pubkey, networkPassphrase) {
+async function loadRelayAccount(server, pubkey, networkPassphrase, rpcUrl) {
+    const suffix = rpcUrlSuffix(server, rpcUrl);
     try {
         return await server.getAccount(pubkey);
     }
@@ -105500,9 +105575,9 @@ async function loadRelayAccount(server, pubkey, networkPassphrase) {
                 ? ` (testnet: https://friendbot.stellar.org/?addr=${pubkey})`
                 : '';
             throw new RelayError(`relay account ${pubkey} does not exist on ${network}: fund it with XLM${friendbot} ` +
-                `so it can pay transaction fees, then re-run`, { cause: err });
+                `so it can pay transaction fees, then re-run${suffix}`, { cause: err });
         }
-        throw new RelayError(`cannot load relay account ${pubkey} from Soroban RPC: ${describeRelayError(err)}`, { cause: err });
+        throw new RelayError(`cannot load relay account ${pubkey} from Soroban RPC: ${describeRelayError(err)}${suffix}`, { cause: err });
     }
 }
 function isAccountNotFound(err) {
@@ -105749,6 +105824,51 @@ function snippetOf(line) {
     const trimmed = line.trim();
     return trimmed.length > 160 ? `${trimmed.slice(0, 157)}...` : trimmed;
 }
+/** Minimum length of a suppression reason, after trimming. */
+const MIN_SUPPRESSION_REASON_LENGTH = 10;
+const SUPPRESSION_MARKER = /\bsplitstream-scan-ignore(-next-line)?(?=[ \t]|$)[ \t]*([A-Za-z0-9][A-Za-z0-9-]*)?[ \t]*([^\n]*)$/;
+/**
+ * Parses an inline suppression comment on one line, if any:
+ *
+ *   <code>  // splitstream-scan-ignore <rule-id> -- <reason>
+ *   // splitstream-scan-ignore-next-line <rule-id> -- <reason>
+ *
+ * The first form waives `<rule-id>` on its own line, the second on the line
+ * right after it. Exactly one rule is waived per comment, and the reason is
+ * mandatory (at least MIN_SUPPRESSION_REASON_LENGTH chars). Trailing block
+ * comment closers (`*\/`, `-->`) are not part of the reason. A marker with no
+ * rule id, an unknown rule id, no `--` before the reason, or a missing or
+ * too-short reason suppresses nothing and is reported as
+ * `invalid-suppression` (medium). The marker must be followed by whitespace
+ * or end the line, so prose that merely mentions it is not a marker.
+ */
+function parseSuppression(line) {
+    if (!line.includes('splitstream-scan-ignore'))
+        return undefined;
+    const match = SUPPRESSION_MARKER.exec(line);
+    if (match === null)
+        return undefined;
+    const scope = match[1] === undefined ? 'line' : 'next-line';
+    const rule = match[2] ?? '';
+    const rest = (match[3] ?? '').replace(/\s*(?:\*\/|-->)\s*$/, '');
+    if (rest !== '' && !rest.startsWith('--')) {
+        return { valid: false, problem: 'Suppression comment must separate the reason with "--"' };
+    }
+    const reason = rest.replace(/^--/, '').trim();
+    if (rule === '') {
+        return { valid: false, problem: 'Suppression comment must name the rule id it waives' };
+    }
+    if (!SCAN_RULES.some((entry) => entry.id === rule) && !EXTRA_SUPPRESSIBLE_RULES.includes(rule)) {
+        return { valid: false, problem: `Suppression comment names unknown rule "${rule}"` };
+    }
+    if (reason.length < MIN_SUPPRESSION_REASON_LENGTH) {
+        return {
+            valid: false,
+            problem: `Suppression of ${rule} needs a reason ("-- <why this is safe>", at least ${MIN_SUPPRESSION_REASON_LENGTH} chars)`,
+        };
+    }
+    return { valid: true, scope, rule, reason };
+}
 /**
  * Scans one text payload and returns every rule match.
  *
@@ -105758,6 +105878,8 @@ function snippetOf(line) {
  * (`scan-limit` / `scan-timeout`) so unscanned content is reported, never
  * silently treated as clean.
  */
+/** Line-level rules outside SCAN_RULES that a suppression comment may name. */
+const EXTRA_SUPPRESSIBLE_RULES = ['high-entropy-string'];
 function scanText(file, content, options = {}) {
     const maxLineLength = options.maxLineLength ?? 10_000;
     const maxScanMs = options.maxScanMsPerFile ?? 1_000;
@@ -105793,10 +105915,40 @@ function scanText(file, content, options = {}) {
                 snippet: snippetOf(rawLine),
             });
         }
+        const marker = parseSuppression(rawLine);
+        if (marker !== undefined && !marker.valid) {
+            findings.push({
+                file,
+                line: i + 1,
+                rule: 'invalid-suppression',
+                severity: 'medium',
+                message: marker.problem,
+                snippet: snippetOf(rawLine),
+            });
+        }
+        const previous = i > 0 ? parseSuppression(lines[i - 1]) : undefined;
+        const active = [
+            marker?.valid && marker.scope === 'line' ? marker : undefined,
+            previous?.valid && previous.scope === 'next-line' ? previous : undefined,
+        ].filter((entry) => entry !== undefined);
         for (const rule of SCAN_RULES) {
             rule.pattern.lastIndex = 0;
             if (!rule.pattern.test(line))
                 continue;
+            const suppression = active.find((entry) => entry.rule === rule.id);
+            if (suppression !== undefined) {
+                // Kept as a low (non-blocking) finding so reviewers still see what
+                // was waived and why in annotations and the job summary.
+                findings.push({
+                    file,
+                    line: i + 1,
+                    rule: 'suppressed',
+                    severity: 'low',
+                    message: `${rule.id} (${rule.severity}) suppressed: ${suppression.reason}`,
+                    snippet: snippetOf(line),
+                });
+                continue;
+            }
             findings.push({
                 file,
                 line: i + 1,
@@ -105808,7 +105960,18 @@ function scanText(file, content, options = {}) {
         }
         if (checkEntropy) {
             const token = findHighEntropyToken(line);
-            if (token !== undefined) {
+            const suppression = active.find((entry) => entry.rule === 'high-entropy-string');
+            if (token !== undefined && suppression !== undefined) {
+                findings.push({
+                    file,
+                    line: i + 1,
+                    rule: 'suppressed',
+                    severity: 'low',
+                    message: `high-entropy-string (medium) suppressed: ${suppression.reason}`,
+                    snippet: snippetOf(line),
+                });
+            }
+            else if (token !== undefined) {
                 findings.push({
                     file,
                     line: i + 1,
@@ -105944,8 +106107,37 @@ function scanGitHistory(repoDir, options = {}) {
     }
     return findings;
 }
-function isBlocking(finding) {
-    return finding.severity === 'high' || finding.severity === 'critical';
+/** Severities from least to most severe. */
+const SEVERITIES = ['low', 'medium', 'high', 'critical'];
+/** Findings at or above this severity block a run unless configured otherwise. */
+const DEFAULT_SEVERITY_THRESHOLD = 'high';
+/**
+ * Parses the severity threshold input (case-insensitive, surrounding
+ * whitespace ignored). Empty means the default (`high`). Anything other than
+ * low, medium, high, or critical throws, so a typo never silently loosens the
+ * scan.
+ */
+function parseSeverityThreshold(value) {
+    const normalized = (value ?? '').trim().toLowerCase();
+    if (normalized === '')
+        return DEFAULT_SEVERITY_THRESHOLD;
+    if (!SEVERITIES.includes(normalized)) {
+        throw new Error(`invalid malware scan severity threshold "${value}" (expected one of ${SEVERITIES.join(', ')})`);
+    }
+    return normalized;
+}
+/** The severities that block at `threshold`, joined for messages: "high/critical". */
+function blockingSeveritiesLabel(threshold = DEFAULT_SEVERITY_THRESHOLD) {
+    return SEVERITIES.slice(SEVERITIES.indexOf(threshold)).join('/');
+}
+/**
+ * True when the finding's severity is at or above `threshold` (default
+ * `high`, i.e. high and critical block; `medium` also blocks medium findings;
+ * `critical` blocks only critical ones). Findings below the threshold are
+ * warnings only.
+ */
+function isBlocking(finding, threshold = DEFAULT_SEVERITY_THRESHOLD) {
+    return SEVERITIES.indexOf(finding.severity) >= SEVERITIES.indexOf(threshold);
 }
 function formatFinding(finding) {
     const at = finding.commit ? ` (commit ${finding.commit.slice(0, 12)})` : '';
@@ -105960,14 +106152,14 @@ function escapeTableCell(value) {
  * (`core.summary`), so reviewers see them on the run page. Rows are capped;
  * any overflow is reported as a count, never silently dropped.
  */
-function renderFindingsSummaryMarkdown(findings, maxRows = 50) {
+function renderFindingsSummaryMarkdown(findings, maxRows = 50, threshold = DEFAULT_SEVERITY_THRESHOLD) {
     const lines = ['## Malware scan findings', ''];
     if (findings.length === 0) {
         lines.push('No findings.');
         return lines.join('\n');
     }
-    const blocking = findings.filter(isBlocking).length;
-    lines.push(`${findings.length} finding(s), ${blocking} blocking (high/critical).`, '', '| File | Line | Severity | Rule | Message |', '| --- | ---: | --- | --- | --- |');
+    const blocking = findings.filter((finding) => isBlocking(finding, threshold)).length;
+    lines.push(`${findings.length} finding(s), ${blocking} blocking (${blockingSeveritiesLabel(threshold)}).`, '', '| File | Line | Severity | Rule | Message |', '| --- | ---: | --- | --- | --- |');
     for (const finding of findings.slice(0, maxRows)) {
         lines.push(`| ${escapeTableCell(finding.file)} | ${finding.line} | ${finding.severity} | ` +
             `${escapeTableCell(finding.rule)} | ${escapeTableCell(finding.message)} |`);
@@ -105976,6 +106168,23 @@ function renderFindingsSummaryMarkdown(findings, maxRows = 50) {
         lines.push('', `…and ${findings.length - maxRows} more finding(s) not shown.`);
     }
     return lines.join('\n');
+}
+/**
+ * Builds the JSON report for tooling. Each finding carries exactly file, line,
+ * rule, severity, and message; snippets are left out so leaked secrets are
+ * never copied into a report artifact. Findings keep scan order.
+ */
+function buildJsonReport(findings) {
+    return {
+        version: 1,
+        total: findings.length,
+        blocking: findings.filter((finding) => isBlocking(finding)).length,
+        findings: findings.map(({ file, line, rule, severity, message }) => ({ file, line, rule, severity, message })),
+    };
+}
+/** Serializes the JSON report (pretty-printed, trailing newline). */
+function renderFindingsJson(findings) {
+    return `${JSON.stringify(buildJsonReport(findings), null, 2)}\n`;
 }
 
 ;// CONCATENATED MODULE: ./src/index.ts
@@ -106051,6 +106260,13 @@ async function main() {
     const cycleIdInput = getInput('cycle_id');
     const sinceInput = getInput('since');
     const malwareScan = getInput('malware_scan').trim() !== 'false';
+    let scanThreshold;
+    try {
+        scanThreshold = parseSeverityThreshold(getInput('malware_scan_severity_threshold'));
+    }
+    catch (error) {
+        throw new ActionError(error.message);
+    }
     const maxFee = parseStroops(getInput('max_fee').trim() || DEFAULT_MAX_FEE.toString(), 'max_fee');
     const excludeAuthorsInput = getInput('exclude_authors');
     const excludedAuthors = excludeAuthorsInput
@@ -106074,20 +106290,21 @@ async function main() {
         const findings = scanDirectory(external_node_process_default().cwd());
         for (const finding of findings) {
             const line = formatFinding(finding);
-            if (isBlocking(finding))
+            if (isBlocking(finding, scanThreshold))
                 error(line);
             else
                 core_warning(line);
         }
-        const blocking = findings.filter(isBlocking);
+        const blocking = findings.filter((finding) => isBlocking(finding, scanThreshold));
+        const blockingLabel = blockingSeveritiesLabel(scanThreshold);
         if ((external_node_process_default()).env.GITHUB_STEP_SUMMARY) {
-            await summary_summary.addRaw(renderFindingsSummaryMarkdown(findings), true).write();
+            await summary_summary.addRaw(renderFindingsSummaryMarkdown(findings, 50, scanThreshold), true).write();
         }
         if (blocking.length > 0) {
-            throw new ActionError(`malware scan failed with ${blocking.length} high/critical finding(s); ` +
-                `fix them or set malware_scan=false to bypass`);
+            throw new ActionError(`malware scan failed with ${blocking.length} ${blockingLabel} finding(s) ` +
+                `(malware_scan_severity_threshold=${scanThreshold}); fix them or set malware_scan=false to bypass`);
         }
-        info(`malware scan OK: ${findings.length} low/medium finding(s)`);
+        info(`malware scan OK: ${findings.length} non-blocking finding(s) below ${scanThreshold} severity`);
     }
     else {
         core_warning('malware_scan=false: skipping malware protection scan');
@@ -106137,7 +106354,7 @@ async function main() {
             // Sanity check ONLY — never the primary source of truth. The relay for
             // the manifest's cycle should have landed with a matching posted_at.
             try {
-                const onChain = await queryCycleInfo(server, vault, keypair.publicKey(), networkPassphrase(registry.network), manifestWindow.cycleId);
+                const onChain = await queryCycleInfo(server, vault, keypair.publicKey(), networkPassphrase(registry.network), manifestWindow.cycleId, rpcUrl);
                 if (onChain === null) {
                     core_warning(`sanity check: get_cycle_info(${manifestWindow.cycleId}) returned no cycle on-chain even though ` +
                         `cycle-${manifestWindow.cycleId}.json is committed — that cycle's relay may never have landed; ` +
@@ -106251,6 +106468,7 @@ async function main() {
             cycleId,
             root: merkle.root,
             totalAmount,
+            rpcUrl: relayContext.rpcUrl,
         });
         info(`simulate_relay=true: post_cycle_root(${cycleId}) simulation succeeded — NOT submitted, nothing posted on-chain ` +
             `(minResourceFee=${simulation.minResourceFee} stroops, estimatedFee=${simulation.estimatedFee} stroops, ` +
@@ -106286,6 +106504,7 @@ async function main() {
         totalAmount,
         feeBumpKeypair,
         maxFee,
+        rpcUrl: relayContext.rpcUrl,
     });
     info(`relayed merkle root on-chain: tx=${relayResult.hash} status=${relayResult.status} ledger=${relayResult.ledger}`);
     const summary = summary_summary

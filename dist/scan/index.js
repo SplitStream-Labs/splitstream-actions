@@ -28232,8 +28232,15 @@ function toSarif(findings, toolVersion = '0.1.0') {
 /* harmony export */ __nccwpck_require__.d(__webpack_exports__, {
 /* harmony export */   m: () => (/* binding */ parseScanArgs)
 /* harmony export */ });
+/**
+ * Parses the scan CLI arguments: an optional root directory (default `cwd`),
+ * `--history[=<range>]`, `--sarif <file>`, `--format text|json` and
+ * `--output <path>` (each value flag also as `--flag=value`). Unknown flags,
+ * unsupported formats, missing values and a second root are errors.
+ */
 function parseScanArgs(argv, cwd) {
     const args = { root: cwd, history: false };
+    let rootSet = false;
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i];
         if (arg === '--history')
@@ -28250,10 +28257,29 @@ function parseScanArgs(argv, cwd) {
         }
         else if (arg.startsWith('--sarif='))
             args.sarif = arg.slice('--sarif='.length);
+        else if (arg === '--format' || arg.startsWith('--format=') || arg === '--output' || arg.startsWith('--output=')) {
+            const [flag, inline] = arg.split(/=(.*)/s, 2);
+            const value = inline ?? argv[++i];
+            if (value === undefined || value === '')
+                throw new Error(`${flag} requires a value`);
+            if (flag === '--format') {
+                if (value !== 'text' && value !== 'json') {
+                    throw new Error(`unsupported --format "${value}" (expected text or json)`);
+                }
+                args.format = value;
+            }
+            else {
+                args.output = value;
+            }
+        }
         else if (arg.startsWith('--'))
             throw new Error(`unknown option ${arg}`);
-        else
+        else if (!rootSet) {
             args.root = arg;
+            rootSet = true;
+        }
+        else
+            throw new Error(`unexpected argument ${arg}`);
     }
     return args;
 }
@@ -28282,29 +28308,52 @@ __nccwpck_require__.a(module, async (__webpack_handle_async_dependencies__, __we
 /**
  * Standalone runner for the malware scanner.
  *
- *   npm run scan -- [root] [--history[=<range>]] [--sarif <file>]
+ *   npm run scan -- [root] [--history[=<range>]] [--sarif <file>] [--format text|json] [--output <path>]
  *
  * CI runs it on every pull request (`npm run scan`). `--history` also scans
  * every line ever added in git history (default: all refs), so a secret that
  * was later deleted is still reported. `--sarif <file>` writes the findings
- * as SARIF 2.1.0 for GitHub code scanning. Exits 1 when any high or critical
- * finding is present; low/medium findings are annotations only. When running
- * in GitHub Actions, a markdown table of findings is also written to the job
- * summary (`core.summary`) so reviewers see them on the run page.
+ * as SARIF 2.1.0 for GitHub code scanning. `--format json` prints a JSON
+ * report ({ version, total, blocking, findings[] }, each finding with file,
+ * line, rule, severity, message) to stdout instead of annotations; status
+ * lines then go to stderr. `--output <path>` also writes the JSON report to
+ * <path> (any format). Exits 1 when any high or critical finding is present;
+ * low/medium findings are annotations only. When running in GitHub Actions, a
+ * markdown table of findings is also written to the job summary
+ * (`core.summary`) so reviewers see them on the run page.
  */
-const args = (0,_scan_args_js__WEBPACK_IMPORTED_MODULE_5__/* .parseScanArgs */ .m)(node_process__WEBPACK_IMPORTED_MODULE_2___default().argv.slice(2), node_process__WEBPACK_IMPORTED_MODULE_2___default().cwd());
+let args;
+try {
+    args = (0,_scan_args_js__WEBPACK_IMPORTED_MODULE_5__/* .parseScanArgs */ .m)(node_process__WEBPACK_IMPORTED_MODULE_2___default().argv.slice(2), node_process__WEBPACK_IMPORTED_MODULE_2___default().cwd());
+}
+catch (error) {
+    console.error(`scan: ${error.message}`);
+    console.error('usage: scan [root] [--history[=<range>]] [--sarif <file>] [--format text|json] [--output <path>]');
+    node_process__WEBPACK_IMPORTED_MODULE_2___default().exit(2);
+}
 const findings = (0,_scanner_js__WEBPACK_IMPORTED_MODULE_4__/* .scanDirectory */ .vc)(args.root);
 if (args.history) {
     findings.push(...(0,_scanner_js__WEBPACK_IMPORTED_MODULE_4__/* .scanGitHistory */ .qW)(args.root, args.range ? { range: args.range } : {}));
 }
-const blocking = findings.filter(_scanner_js__WEBPACK_IMPORTED_MODULE_4__/* .isBlocking */ .Us);
-for (const finding of findings) {
-    const level = (0,_scanner_js__WEBPACK_IMPORTED_MODULE_4__/* .isBlocking */ .Us)(finding) ? 'error' : 'warning';
-    console.log(`::${level} file=${finding.file},line=${finding.line},title=${finding.rule}::${(0,_scanner_js__WEBPACK_IMPORTED_MODULE_4__/* .formatFinding */ .tf)(finding)}`);
+const blocking = findings.filter((finding) => (0,_scanner_js__WEBPACK_IMPORTED_MODULE_4__/* .isBlocking */ .Us)(finding));
+const json = args.format === 'json';
+// In JSON mode stdout carries only the report; status lines go to stderr.
+const status = json ? console.error : console.log;
+if (json) {
+    node_process__WEBPACK_IMPORTED_MODULE_2___default().stdout.write((0,_scanner_js__WEBPACK_IMPORTED_MODULE_4__/* .renderFindingsJson */ .lg)(findings));
+}
+else {
+    for (const finding of findings) {
+        const level = (0,_scanner_js__WEBPACK_IMPORTED_MODULE_4__/* .isBlocking */ .Us)(finding) ? 'error' : 'warning';
+        console.log(`::${level} file=${finding.file},line=${finding.line},title=${finding.rule}::${(0,_scanner_js__WEBPACK_IMPORTED_MODULE_4__/* .formatFinding */ .tf)(finding)}`);
+    }
+}
+if (args.output !== undefined) {
+    (0,node_fs__WEBPACK_IMPORTED_MODULE_1__.writeFileSync)(args.output, (0,_scanner_js__WEBPACK_IMPORTED_MODULE_4__/* .renderFindingsJson */ .lg)(findings));
 }
 if (args.sarif) {
     (0,node_fs__WEBPACK_IMPORTED_MODULE_1__.writeFileSync)(args.sarif, `${JSON.stringify((0,_sarif_js__WEBPACK_IMPORTED_MODULE_3__/* .toSarif */ .z)(findings), null, 2)}\n`);
-    console.log(`wrote SARIF to ${args.sarif}`);
+    status(`wrote SARIF to ${args.sarif}`);
 }
 if ((node_process__WEBPACK_IMPORTED_MODULE_2___default().env).GITHUB_STEP_SUMMARY) {
     await _actions_core__WEBPACK_IMPORTED_MODULE_0__/* .summary */ .z.addRaw((0,_scanner_js__WEBPACK_IMPORTED_MODULE_4__/* .renderFindingsSummaryMarkdown */ .uY)(findings), true).write();
@@ -28315,7 +28364,7 @@ if (blocking.length > 0) {
     (node_process__WEBPACK_IMPORTED_MODULE_2___default().exitCode) = 1;
 }
 else {
-    console.log(`malware scan OK: ${findings.length} low/medium finding(s) in ${scope}`);
+    status(`malware scan OK: ${findings.length} low/medium finding(s) in ${scope}`);
 }
 
 __webpack_async_result__();
@@ -28332,12 +28381,13 @@ __nccwpck_require__.d(__webpack_exports__, {
   wF: () => (/* binding */ SCAN_RULES),
   tf: () => (/* binding */ formatFinding),
   Us: () => (/* binding */ isBlocking),
+  lg: () => (/* binding */ renderFindingsJson),
   uY: () => (/* binding */ renderFindingsSummaryMarkdown),
   vc: () => (/* binding */ scanDirectory),
   qW: () => (/* binding */ scanGitHistory)
 });
 
-// UNUSED EXPORTS: DEFAULT_ALLOWED_REGISTRY_HOSTS, findHighEntropyToken, parseGitLogPatch, scanNpmrc, scanText, shannonEntropy
+// UNUSED EXPORTS: DEFAULT_ALLOWED_REGISTRY_HOSTS, DEFAULT_SEVERITY_THRESHOLD, MIN_SUPPRESSION_REASON_LENGTH, SEVERITIES, blockingSeveritiesLabel, buildJsonReport, findHighEntropyToken, parseGitLogPatch, parseSeverityThreshold, scanNpmrc, scanText, shannonEntropy
 
 ;// CONCATENATED MODULE: external "node:child_process"
 const external_node_child_process_namespaceObject = __WEBPACK_EXTERNAL_createRequire(import.meta.url)("node:child_process");
@@ -28573,6 +28623,51 @@ function snippetOf(line) {
     const trimmed = line.trim();
     return trimmed.length > 160 ? `${trimmed.slice(0, 157)}...` : trimmed;
 }
+/** Minimum length of a suppression reason, after trimming. */
+const MIN_SUPPRESSION_REASON_LENGTH = 10;
+const SUPPRESSION_MARKER = /\bsplitstream-scan-ignore(-next-line)?(?=[ \t]|$)[ \t]*([A-Za-z0-9][A-Za-z0-9-]*)?[ \t]*([^\n]*)$/;
+/**
+ * Parses an inline suppression comment on one line, if any:
+ *
+ *   <code>  // splitstream-scan-ignore <rule-id> -- <reason>
+ *   // splitstream-scan-ignore-next-line <rule-id> -- <reason>
+ *
+ * The first form waives `<rule-id>` on its own line, the second on the line
+ * right after it. Exactly one rule is waived per comment, and the reason is
+ * mandatory (at least MIN_SUPPRESSION_REASON_LENGTH chars). Trailing block
+ * comment closers (`*\/`, `-->`) are not part of the reason. A marker with no
+ * rule id, an unknown rule id, no `--` before the reason, or a missing or
+ * too-short reason suppresses nothing and is reported as
+ * `invalid-suppression` (medium). The marker must be followed by whitespace
+ * or end the line, so prose that merely mentions it is not a marker.
+ */
+function parseSuppression(line) {
+    if (!line.includes('splitstream-scan-ignore'))
+        return undefined;
+    const match = SUPPRESSION_MARKER.exec(line);
+    if (match === null)
+        return undefined;
+    const scope = match[1] === undefined ? 'line' : 'next-line';
+    const rule = match[2] ?? '';
+    const rest = (match[3] ?? '').replace(/\s*(?:\*\/|-->)\s*$/, '');
+    if (rest !== '' && !rest.startsWith('--')) {
+        return { valid: false, problem: 'Suppression comment must separate the reason with "--"' };
+    }
+    const reason = rest.replace(/^--/, '').trim();
+    if (rule === '') {
+        return { valid: false, problem: 'Suppression comment must name the rule id it waives' };
+    }
+    if (!SCAN_RULES.some((entry) => entry.id === rule) && !EXTRA_SUPPRESSIBLE_RULES.includes(rule)) {
+        return { valid: false, problem: `Suppression comment names unknown rule "${rule}"` };
+    }
+    if (reason.length < MIN_SUPPRESSION_REASON_LENGTH) {
+        return {
+            valid: false,
+            problem: `Suppression of ${rule} needs a reason ("-- <why this is safe>", at least ${MIN_SUPPRESSION_REASON_LENGTH} chars)`,
+        };
+    }
+    return { valid: true, scope, rule, reason };
+}
 /**
  * Scans one text payload and returns every rule match.
  *
@@ -28582,6 +28677,8 @@ function snippetOf(line) {
  * (`scan-limit` / `scan-timeout`) so unscanned content is reported, never
  * silently treated as clean.
  */
+/** Line-level rules outside SCAN_RULES that a suppression comment may name. */
+const EXTRA_SUPPRESSIBLE_RULES = ['high-entropy-string'];
 function scanText(file, content, options = {}) {
     const maxLineLength = options.maxLineLength ?? 10_000;
     const maxScanMs = options.maxScanMsPerFile ?? 1_000;
@@ -28617,10 +28714,40 @@ function scanText(file, content, options = {}) {
                 snippet: snippetOf(rawLine),
             });
         }
+        const marker = parseSuppression(rawLine);
+        if (marker !== undefined && !marker.valid) {
+            findings.push({
+                file,
+                line: i + 1,
+                rule: 'invalid-suppression',
+                severity: 'medium',
+                message: marker.problem,
+                snippet: snippetOf(rawLine),
+            });
+        }
+        const previous = i > 0 ? parseSuppression(lines[i - 1]) : undefined;
+        const active = [
+            marker?.valid && marker.scope === 'line' ? marker : undefined,
+            previous?.valid && previous.scope === 'next-line' ? previous : undefined,
+        ].filter((entry) => entry !== undefined);
         for (const rule of SCAN_RULES) {
             rule.pattern.lastIndex = 0;
             if (!rule.pattern.test(line))
                 continue;
+            const suppression = active.find((entry) => entry.rule === rule.id);
+            if (suppression !== undefined) {
+                // Kept as a low (non-blocking) finding so reviewers still see what
+                // was waived and why in annotations and the job summary.
+                findings.push({
+                    file,
+                    line: i + 1,
+                    rule: 'suppressed',
+                    severity: 'low',
+                    message: `${rule.id} (${rule.severity}) suppressed: ${suppression.reason}`,
+                    snippet: snippetOf(line),
+                });
+                continue;
+            }
             findings.push({
                 file,
                 line: i + 1,
@@ -28632,7 +28759,18 @@ function scanText(file, content, options = {}) {
         }
         if (checkEntropy) {
             const token = findHighEntropyToken(line);
-            if (token !== undefined) {
+            const suppression = active.find((entry) => entry.rule === 'high-entropy-string');
+            if (token !== undefined && suppression !== undefined) {
+                findings.push({
+                    file,
+                    line: i + 1,
+                    rule: 'suppressed',
+                    severity: 'low',
+                    message: `high-entropy-string (medium) suppressed: ${suppression.reason}`,
+                    snippet: snippetOf(line),
+                });
+            }
+            else if (token !== undefined) {
                 findings.push({
                     file,
                     line: i + 1,
@@ -28768,8 +28906,37 @@ function scanGitHistory(repoDir, options = {}) {
     }
     return findings;
 }
-function isBlocking(finding) {
-    return finding.severity === 'high' || finding.severity === 'critical';
+/** Severities from least to most severe. */
+const SEVERITIES = ['low', 'medium', 'high', 'critical'];
+/** Findings at or above this severity block a run unless configured otherwise. */
+const DEFAULT_SEVERITY_THRESHOLD = 'high';
+/**
+ * Parses the severity threshold input (case-insensitive, surrounding
+ * whitespace ignored). Empty means the default (`high`). Anything other than
+ * low, medium, high, or critical throws, so a typo never silently loosens the
+ * scan.
+ */
+function parseSeverityThreshold(value) {
+    const normalized = (value ?? '').trim().toLowerCase();
+    if (normalized === '')
+        return DEFAULT_SEVERITY_THRESHOLD;
+    if (!SEVERITIES.includes(normalized)) {
+        throw new Error(`invalid malware scan severity threshold "${value}" (expected one of ${SEVERITIES.join(', ')})`);
+    }
+    return normalized;
+}
+/** The severities that block at `threshold`, joined for messages: "high/critical". */
+function blockingSeveritiesLabel(threshold = DEFAULT_SEVERITY_THRESHOLD) {
+    return SEVERITIES.slice(SEVERITIES.indexOf(threshold)).join('/');
+}
+/**
+ * True when the finding's severity is at or above `threshold` (default
+ * `high`, i.e. high and critical block; `medium` also blocks medium findings;
+ * `critical` blocks only critical ones). Findings below the threshold are
+ * warnings only.
+ */
+function isBlocking(finding, threshold = DEFAULT_SEVERITY_THRESHOLD) {
+    return SEVERITIES.indexOf(finding.severity) >= SEVERITIES.indexOf(threshold);
 }
 function formatFinding(finding) {
     const at = finding.commit ? ` (commit ${finding.commit.slice(0, 12)})` : '';
@@ -28784,14 +28951,14 @@ function escapeTableCell(value) {
  * (`core.summary`), so reviewers see them on the run page. Rows are capped;
  * any overflow is reported as a count, never silently dropped.
  */
-function renderFindingsSummaryMarkdown(findings, maxRows = 50) {
+function renderFindingsSummaryMarkdown(findings, maxRows = 50, threshold = DEFAULT_SEVERITY_THRESHOLD) {
     const lines = ['## Malware scan findings', ''];
     if (findings.length === 0) {
         lines.push('No findings.');
         return lines.join('\n');
     }
-    const blocking = findings.filter(isBlocking).length;
-    lines.push(`${findings.length} finding(s), ${blocking} blocking (high/critical).`, '', '| File | Line | Severity | Rule | Message |', '| --- | ---: | --- | --- | --- |');
+    const blocking = findings.filter((finding) => isBlocking(finding, threshold)).length;
+    lines.push(`${findings.length} finding(s), ${blocking} blocking (${blockingSeveritiesLabel(threshold)}).`, '', '| File | Line | Severity | Rule | Message |', '| --- | ---: | --- | --- | --- |');
     for (const finding of findings.slice(0, maxRows)) {
         lines.push(`| ${escapeTableCell(finding.file)} | ${finding.line} | ${finding.severity} | ` +
             `${escapeTableCell(finding.rule)} | ${escapeTableCell(finding.message)} |`);
@@ -28800,6 +28967,23 @@ function renderFindingsSummaryMarkdown(findings, maxRows = 50) {
         lines.push('', `…and ${findings.length - maxRows} more finding(s) not shown.`);
     }
     return lines.join('\n');
+}
+/**
+ * Builds the JSON report for tooling. Each finding carries exactly file, line,
+ * rule, severity, and message; snippets are left out so leaked secrets are
+ * never copied into a report artifact. Findings keep scan order.
+ */
+function buildJsonReport(findings) {
+    return {
+        version: 1,
+        total: findings.length,
+        blocking: findings.filter((finding) => isBlocking(finding)).length,
+        findings: findings.map(({ file, line, rule, severity, message }) => ({ file, line, rule, severity, message })),
+    };
+}
+/** Serializes the JSON report (pretty-printed, trailing newline). */
+function renderFindingsJson(findings) {
+    return `${JSON.stringify(buildJsonReport(findings), null, 2)}\n`;
 }
 
 
