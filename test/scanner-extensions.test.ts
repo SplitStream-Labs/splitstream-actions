@@ -180,7 +180,7 @@ describe('git history scan (#54)', () => {
       writeFileSync(join(dir, 'install.sh'), 'echo ok\n');
       git('commit', '-qam', 'three');
 
-      expect(scanDirectory(dir).filter(isBlocking)).toEqual([]);
+      expect(scanDirectory(dir).filter((finding) => isBlocking(finding))).toEqual([]);
 
       const findings = scanGitHistory(dir);
       expect(findings).toHaveLength(1);

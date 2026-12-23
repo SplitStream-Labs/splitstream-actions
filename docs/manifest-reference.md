@@ -182,6 +182,18 @@ See the [developer guide](./developer-guide.md#verifying-the-merkle-implementati
 for how to re-verify the golden fixture against splitstream-core's Rust
 implementation.
 
+## Validation fixtures
+
+Cross-language validation vectors live in
+[`test/fixtures/manifest.validation-vectors.json`](../test/fixtures/manifest.validation-vectors.json).
+The fixture contains valid manifests (accepted by the JSON Schema,
+`validateManifest()`, and `verifyManifest()`, including proofs and large decimal
+amounts) plus invalid manifests paired with the failing field, expected error,
+and validation stage (`validate` or `verify` for a stored-root mismatch).
+TypeScript tests in `test/manifest-vectors.test.ts` exercise every vector, and
+downstream tools can load the same JSON file to pin their own manifest
+validators against this repository's behavior.
+
 ## Where manifests live, and why the newest one is the source of truth
 
 Committed manifests are `manifests/cycle-<id>.json`. The workflow's
@@ -207,6 +219,9 @@ Two consequences:
 - **A corrupt audit trail fails the run rather than guessing.** The scan throws
   on an unreadable directory, malformed JSON, a missing or unparseable
   `generatedAt`, or a filename whose `<id>` disagrees with the file's `cycleId`.
+  Each error names the manifest file and failing field, and includes a
+  remediation hint explaining how to repair or restore the audit trail (see
+  [manifest audit trail and rollback policy](./manifest-audit-and-rollback.md)).
   A missing directory (`ENOENT`) is not an error — it means cycle 0.
 
 Deleting or rewriting a committed manifest silently rewinds or jumps the next

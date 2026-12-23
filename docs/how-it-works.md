@@ -11,14 +11,21 @@ One workflow run closes one cycle. Everything below happens inside
    than `registry.npmjs.org`, `registry.yarnpkg.com`, or `npm.pkg.github.com`
    (high), and long high-entropy strings (medium; base64-like tokens of 32+
    chars with ≥ 4.5 bits/char, or 32+ char hex next to a credential keyword;
-   lockfiles are skipped). High and
-   critical findings are errors and fail the run before anything is computed;
-   low and medium findings are warnings. A markdown table of findings is
+   lockfiles are skipped). Findings at or above
+   `malware_scan_severity_threshold` (default `high`, so high and critical)
+   are errors and fail the run before anything is computed; findings below it
+   are warnings. Set the threshold to `medium` to make medium findings block
+   too. A markdown table of findings is
    written to the job summary so reviewers see them on the run page. Matching
    is bounded — lines are truncated to 10,000 chars and each file has a 1s
    scan budget; hitting either bound is reported as a low-severity finding
    rather than silently skipped. `.git/`, `node_modules/`, `dist/`,
-   `target/`, and test fixtures are skipped.
+   `target/`, and test fixtures are skipped. A reviewed line can waive one
+   rule with a `splitstream-scan-ignore` comment (same line) or a
+   `splitstream-scan-ignore-next-line` comment (line above), each naming the
+   rule id followed by `-- <reason>`; the
+   reason is mandatory, the waived finding stays visible as a low `suppressed`
+   finding, and a malformed marker is reported as `invalid-suppression`.
 1. **Registry load**. `loadRegistry()` (`src/registry.ts`) reads the file at
    `config_path` (default `.github/splitstream.yml`) and validates it against
    the strict zod schema in `schemas/splitstream.schema.ts`. Invalid YAML, a

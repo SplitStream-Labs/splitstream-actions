@@ -16,7 +16,9 @@ support requests.
 
 ## Simulation or preparation failure
 
-The action reports prepareTransaction failures before submission.
+The action reports prepareTransaction failures before submission. RPC transport
+and connection errors include the selected RPC URL in the error message so
+operators can identify which endpoint failed.
 
 - Check the registry vaultContract and network. Make sure an rpc_url override
   belongs to that network.

@@ -323,6 +323,33 @@ runs can pass `dry_run: true` to self-test without touching the chain. Each run 
 days. A dry run dispatched from an open PR's exact head commit posts or updates a
 comment with the computed cycle id, Merkle root, and dust remainder. The
 `malware_scan` dispatch input can be disabled only for a reviewed false positive.
+Prefer an [inline suppression](#suppressing-a-reviewed-scanner-finding) for a
+single reviewed line; it keeps the rest of the scan in force.
+
+### Suppressing a reviewed scanner finding
+
+A reviewed line can waive exactly one scanner rule with a comment that says why
+it is safe, either on the line itself or on the line directly above it:
+
+```js
+const render = compile(tpl); // splitstream-scan-ignore new-function -- template is a build-time literal
+```
+
+```sh
+# splitstream-scan-ignore-next-line download-and-run -- pinned installer, checksum verified below
+./fetch-and-install.sh
+```
+
+Any comment style works (`//`, `#`, `/* ... */`, `<!-- ... -->`). The rule id
+is the one shown in the finding (for example `new-function` or
+`high-entropy-string`), one per comment; other rules on the same line still
+fire. `.npmrc` registry findings and the scan-limit/timeout notices cannot be
+suppressed. The reason after `--` is required and
+must be at least 10 characters. A suppressed finding is still reported as a
+non-blocking `suppressed` finding (severity low) carrying the waived rule and
+the reason, so reviewers see every waiver on the run page. A marker with no rule
+id, an unknown rule id, or a missing or too-short reason suppresses nothing and
+is itself reported as `invalid-suppression` (severity medium).
 
 ## Action inputs & outputs
 
@@ -339,6 +366,7 @@ See [`action.yml`](action.yml) for the full reference. Key inputs:
 | `rpc_url` | no | Soroban RPC override; defaults from `network`. |
 | `manifest_dir` | no | Manifest output dir (default `manifests`). |
 | `malware_scan` | no | Scan the checkout for malware indicators before building the manifest and fail on high/critical findings (default `true`). |
+| `malware_scan_severity_threshold` | no | Lowest severity that fails the scan: `low`, `medium`, `high` (default), or `critical`. Set `medium` to make medium findings block the run instead of only warning. Invalid values fail the run. |
 | `max_fee` | no | Maximum total fee (stroops) the relay may pay for `post_cycle_root`, including a fee-bump outer fee; the run fails before signing above the cap (default `10000000` = 1 XLM). |
 | `exclude_authors` | no | Optional comma-separated list of GitHub handles whose merged PRs are excluded from issue counts and the payout denominator (e.g. maintainer cleanup PRs). |
 
@@ -421,7 +449,9 @@ odd node is promoted unchanged. Leaves are ordered by **ascending stellar pubkey
 bytes** (deterministic, independent of handle casing), so the root is
 reproducible from the manifest alone. [`contracts/vault/src/merkle.rs`](contracts/vault/src/merkle.rs)
 implements exactly this and is pinned to the same fixture; a relocation or
-re-implementation of the contract must keep both.
+re-implementation of the contract must keep both. `src/merkle.ts` also exports
+`getMerkleProof()` and `verifyMerkleProof()`, which checks a proof against a root
+and rejects tampered siblings.
 
 Proofs are generated from the same tree: `buildMerkleProof(entries, stellar,
 amount?)` returns the proven leaf, its index, the sibling path bottom-up, and a

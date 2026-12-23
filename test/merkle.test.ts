@@ -305,6 +305,118 @@ describe('pair sorting invariance (property)', () => {
   });
 });
 
+describe('proof verification API (#110)', () => {
+  function flipFirstBit(hash: Buffer): Buffer {
+    const copy = Buffer.from(hash);
+    copy[0] = copy[0]! ^ 0x01;
+    return copy;
+  }
+
+  const tree4Leaves = GOLDEN.tree4.leaves.map((l) => ({
+    stellar: l.stellar,
+    amount: BigInt(l.amount),
+  }));
+
+  it('accepts valid proofs and rejects a tampered sibling at every position', () => {
+    for (const leaves of [
+      GOLDEN.tree3.leaves.map((l) => ({ stellar: l.stellar, amount: BigInt(l.amount) })),
+      tree4Leaves,
+    ]) {
+      const tree = buildMerkleRoot(leaves);
+      for (const leaf of leaves) {
+        const proof = getMerkleProof(tree, leaf.stellar, leaf.amount);
+        expect(verifyMerkleProof(leaf.stellar, leaf.amount, proof, tree.root)).toBe(true);
+        proof.forEach((sibling, index) => {
+          const tampered = [...proof];
+          tampered[index] = flipFirstBit(sibling);
+          expect(
+            verifyMerkleProof(leaf.stellar, leaf.amount, tampered, tree.root),
+            `tampered sibling at index ${index}`,
+          ).toBe(false);
+        });
+      }
+    }
+  });
+
+  it('rejects a tampered root, wrong amount, and truncated or extended proofs', () => {
+    const tree = buildMerkleRoot(tree4Leaves);
+    const leaf = tree4Leaves[0]!;
+    const proof = getMerkleProof(tree, leaf.stellar, leaf.amount);
+
+    expect(verifyMerkleProof(leaf.stellar, leaf.amount, proof, flipFirstBit(tree.root))).toBe(false);
+    expect(verifyMerkleProof(leaf.stellar, leaf.amount + 1n, proof, tree.root)).toBe(false);
+    expect(verifyMerkleProof(leaf.stellar, leaf.amount, proof.slice(0, -1), tree.root)).toBe(false);
+    expect(verifyMerkleProof(leaf.stellar, leaf.amount, [...proof, Buffer.alloc(32)], tree.root)).toBe(
+      false,
+    );
+
+    const singleTree = buildMerkleRoot([leaf]);
+    expect(verifyMerkleProof(leaf.stellar, leaf.amount, [], singleTree.root)).toBe(true);
+    expect(verifyMerkleProof(leaf.stellar, leaf.amount, [Buffer.alloc(32)], singleTree.root)).toBe(
+      false,
+    );
+  });
+
+  it('accepts hex-encoded proofs and roots and rejects tampered hex siblings', () => {
+    const tree = buildMerkleRoot(tree4Leaves);
+    const leaf = tree4Leaves[0]!;
+    const proofHex = getMerkleProof(tree, leaf.stellar, leaf.amount).map((sibling) =>
+      sibling.toString('hex'),
+    );
+    const rootHex = tree.root.toString('hex');
+
+    expect(verifyMerkleProof(leaf.stellar, leaf.amount, proofHex, rootHex)).toBe(true);
+    expect(verifyMerkleProof(leaf.stellar, leaf.amount, proofHex, rootHex.toUpperCase())).toBe(true);
+
+    const tamperedHex = [...proofHex];
+    tamperedHex[0] = flipFirstBit(Buffer.from(proofHex[0]!, 'hex')).toString('hex');
+    expect(verifyMerkleProof(leaf.stellar, leaf.amount, tamperedHex, rootHex)).toBe(false);
+  });
+
+  it('throws MerkleError for malformed proofs, roots, and leaves', () => {
+    const tree = buildMerkleRoot(tree4Leaves);
+    const leaf = tree4Leaves[0]!;
+    const proof = getMerkleProof(tree, leaf.stellar, leaf.amount);
+    const rootHex = tree.root.toString('hex');
+
+    expect(() => verifyMerkleProof(leaf.stellar, leaf.amount, [Buffer.alloc(31)], tree.root)).toThrow(
+      MerkleError,
+    );
+    expect(() =>
+      verifyMerkleProof(leaf.stellar, leaf.amount, [Buffer.alloc(31)], tree.root),
+    ).toThrow('proof[0] must be a 32-byte hash');
+    expect(() => verifyMerkleProof(leaf.stellar, leaf.amount, proof, Buffer.alloc(33))).toThrow(
+      MerkleError,
+    );
+    expect(() => verifyMerkleProof(leaf.stellar, leaf.amount, ['not-a-hash'], rootHex)).toThrow(
+      MerkleError,
+    );
+    expect(() => verifyMerkleProof(leaf.stellar, leaf.amount, ['00'.repeat(33)], rootHex)).toThrow(
+      MerkleError,
+    );
+    expect(() => verifyMerkleProof(leaf.stellar, leaf.amount, proof, 'not-a-root')).toThrow(
+      MerkleError,
+    );
+    expect(() => verifyMerkleProof('not-a-key', leaf.amount, proof, tree.root)).toThrow(MerkleError);
+    expect(() =>
+      verifyMerkleProof(
+        leaf.stellar,
+        leaf.amount,
+        [new Uint8Array(32) as unknown as Buffer],
+        tree.root,
+      ),
+    ).toThrow(MerkleError);
+    expect(() =>
+      verifyMerkleProof(
+        leaf.stellar,
+        leaf.amount,
+        null as unknown as Buffer[],
+        tree.root,
+      ),
+    ).toThrow(MerkleError);
+  });
+});
+
 describe('leafPayload fuzzing (#113)', () => {
   // Deterministic xorshift64* PRNG so fuzz runs are reproducible across CI runs.
   function nextU64(state: { value: bigint }): bigint {

@@ -76,6 +76,24 @@ export function resolveRpcUrl(rpcUrlInput: string, network: SplitstreamNetwork):
 }
 
 /**
+ * Best-effort extraction of the RPC endpoint for error messages. Prefers the
+ * explicit `rpcUrl` option (threaded from RelayContext) and falls back to the
+ * SDK server's public `serverURL`, so even direct callers that only pass a
+ * server get the endpoint named on failures.
+ */
+function resolveServerRpcUrl(server: rpc.Server, rpcUrl?: string): string | undefined {
+  if (rpcUrl !== undefined && rpcUrl !== '') return rpcUrl;
+  const candidate = (server as unknown as { serverURL?: URL | string }).serverURL;
+  if (candidate === undefined) return undefined;
+  return typeof candidate === 'string' ? candidate : candidate.toString();
+}
+
+function rpcUrlSuffix(server: rpc.Server, rpcUrl?: string): string {
+  const url = resolveServerRpcUrl(server, rpcUrl);
+  return url === undefined ? '' : ` (RPC URL: ${url})`;
+}
+
+/**
  * Builds the relay context (RPC server, vault contract, oracle keypair) for a
  * non-dry-run cycle. Not called when `dryRun` is true.
  */
@@ -289,8 +307,10 @@ export async function queryCycleInfo(
   sourcePubkey: string,
   networkPassphrase: string,
   cycleId: number,
+  rpcUrl?: string,
 ): Promise<CycleInfo | null> {
-  const account = await loadRelayAccount(server, sourcePubkey, networkPassphrase);
+  const suffix = rpcUrlSuffix(server, rpcUrl);
+  const account = await loadRelayAccount(server, sourcePubkey, networkPassphrase, rpcUrl);
 
   const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase })
     .addOperation(vault.call('get_cycle_info', scvU64(cycleId)))
@@ -302,13 +322,13 @@ export async function queryCycleInfo(
     simulation = await server.simulateTransaction(tx);
   } catch (err) {
     throw new RelayError(
-      `get_cycle_info simulation failed: ${describeRelayError(err)}`,
+      `get_cycle_info simulation failed: ${describeRelayError(err)}${suffix}`,
       { cause: err },
     );
   }
 
   if ('error' in simulation) {
-    throw new RelayError(`get_cycle_info simulation failed: ${simulation.error}`);
+    throw new RelayError(`get_cycle_info simulation failed: ${simulation.error}${suffix}`);
   }
   // A successful invocation always carries a return value — Option::None is
   // an explicit ScVal void. A missing one is not "no cycle": it is a reply we
@@ -340,6 +360,7 @@ export async function verifyPostedCycle(opts: {
   cycleId: number;
   root: Buffer;
   totalAmount: bigint;
+  rpcUrl?: string;
 }): Promise<CycleInfo> {
   const info = await queryCycleInfo(
     opts.server,
@@ -347,6 +368,7 @@ export async function verifyPostedCycle(opts: {
     opts.sourcePubkey,
     opts.networkPassphrase,
     opts.cycleId,
+    opts.rpcUrl,
   );
   if (info === null) {
     throw new RelayError(
@@ -392,20 +414,25 @@ function ledgerCloseTimeSeconds(raw: string | number): number {
 }
 
 /** Close time (ISO 8601) of a specific ledger, via RPC getLedgers. */
-export async function ledgerCloseTime(server: rpc.Server, ledgerSeq: number): Promise<string> {
+export async function ledgerCloseTime(
+  server: rpc.Server,
+  ledgerSeq: number,
+  rpcUrl?: string,
+): Promise<string> {
+  const suffix = rpcUrlSuffix(server, rpcUrl);
   let response;
   try {
     response = await server.getLedgers({ startLedger: ledgerSeq, pagination: { limit: 1 } });
   } catch (err) {
     throw new RelayError(
-      `cannot read ledger ${ledgerSeq} close time from Soroban RPC: ${describeRelayError(err)}`,
+      `cannot read ledger ${ledgerSeq} close time from Soroban RPC: ${describeRelayError(err)}${suffix}`,
       { cause: err },
     );
   }
   const ledger = response.ledgers[0];
   if (ledger === undefined || ledger.sequence !== ledgerSeq) {
     throw new RelayError(
-      `Soroban RPC returned no ledger ${ledgerSeq} (oldest available: ${response.oldestLedger})`,
+      `Soroban RPC returned no ledger ${ledgerSeq} (oldest available: ${response.oldestLedger})${suffix}`,
     );
   }
   return new Date(ledgerCloseTimeSeconds(ledger.ledgerCloseTime) * 1000).toISOString();
@@ -477,6 +504,7 @@ export async function relayCycleRoot(
     throw new RelayError(`max_fee must be a positive number of stroops, got ${maxFee}`);
   }
 
+  const suffix = rpcUrlSuffix(server, opts.rpcUrl);
   const tx = await buildPostCycleRootTx(opts);
   const actualOracle = keypair.publicKey();
   assertTransactionSource(tx, actualOracle);
@@ -486,7 +514,7 @@ export async function relayCycleRoot(
     prepared = await server.prepareTransaction(tx);
   } catch (err) {
     throw new RelayError(
-      `prepareTransaction for post_cycle_root failed: ${describeRelayError(err)}`,
+      `prepareTransaction for post_cycle_root failed: ${describeRelayError(err)}${suffix}`,
       { cause: err },
     );
   }
@@ -541,13 +569,13 @@ export async function relayCycleRoot(
     sent = await server.sendTransaction(toSubmit);
   } catch (err) {
     throw new RelayError(
-      `sendTransaction for post_cycle_root failed: ${describeRelayError(err)}`,
+      `sendTransaction for post_cycle_root failed: ${describeRelayError(err)}${suffix}`,
       { cause: err },
     );
   }
   if (sent.status === 'ERROR') {
     throw new RelayError(
-      `Soroban RPC rejected post_cycle_root (hash=${sent.hash}, status=${sent.status}); inspect the RPC response for details`,
+      `Soroban RPC rejected post_cycle_root (hash=${sent.hash}, status=${sent.status}); inspect the RPC response for details${suffix}`,
     );
   }
   core.info(`post_cycle_root submitted (hash=${sent.hash}, status=${sent.status}); awaiting confirmation...`);
@@ -557,7 +585,7 @@ export async function relayCycleRoot(
     confirmed = await server.pollTransaction(sent.hash, { attempts: 90 });
   } catch (err) {
     throw new RelayError(
-      `post_cycle_root transaction ${sent.hash} was not confirmed in time: ${describeRelayError(err)}`,
+      `post_cycle_root transaction ${sent.hash} was not confirmed in time: ${describeRelayError(err)}${suffix}`,
       { cause: err },
     );
   }
@@ -565,7 +593,7 @@ export async function relayCycleRoot(
     const ledger =
       confirmed.status === rpc.Api.GetTransactionStatus.FAILED ? ` (ledger=${confirmed.ledger})` : '';
     throw new RelayError(
-      `post_cycle_root transaction ${sent.hash} did not land: status=${confirmed.status}${ledger}; inspect the transaction on an explorer`,
+      `post_cycle_root transaction ${sent.hash} did not land: status=${confirmed.status}${ledger}; inspect the transaction on an explorer${suffix}`,
     );
   }
 
@@ -581,6 +609,7 @@ export async function relayCycleRoot(
     cycleId,
     root,
     totalAmount,
+    ...(opts.rpcUrl === undefined ? {} : { rpcUrl: opts.rpcUrl }),
   });
   core.info(
     `verified on-chain: cycle ${cycleId} root and total_amount match the manifest ` +
@@ -615,6 +644,7 @@ export interface RelaySimulation {
  * would not submit cleanly is never reported as a success.
  */
 export async function simulateCycleRoot(opts: RelayTxOptions): Promise<RelaySimulation> {
+  const suffix = rpcUrlSuffix(opts.server, opts.rpcUrl);
   const tx = await buildPostCycleRootTx(opts);
 
   let simulation;
@@ -622,20 +652,20 @@ export async function simulateCycleRoot(opts: RelayTxOptions): Promise<RelaySimu
     simulation = await opts.server.simulateTransaction(tx);
   } catch (err) {
     throw new RelayError(
-      `post_cycle_root simulation failed: ${describeRelayError(err)}`,
+      `post_cycle_root simulation failed: ${describeRelayError(err)}${suffix}`,
       { cause: err },
     );
   }
   if (rpc.Api.isSimulationError(simulation)) {
     throw new RelayError(
-      `post_cycle_root simulation failed: ${simulation.error}; a real relay would be rejected`,
+      `post_cycle_root simulation failed: ${simulation.error}; a real relay would be rejected${suffix}`,
     );
   }
   if (rpc.Api.isSimulationRestore(simulation)) {
     throw new RelayError(
       `post_cycle_root simulation needs archived ledger entries restored first ` +
         `(restore resource fee ${simulation.restorePreamble.minResourceFee} stroops); ` +
-        `restore the vault's state before relaying`,
+        `restore the vault's state before relaying${suffix}`,
     );
   }
 
@@ -660,6 +690,8 @@ type RelayTxOptions = {
   cycleId: number;
   root: Buffer;
   totalAmount: bigint;
+  /** Selected Soroban RPC URL, included in connection errors for operators. */
+  rpcUrl?: string;
 };
 
 /**
@@ -687,7 +719,7 @@ async function buildPostCycleRootTx(opts: RelayTxOptions) {
     );
   }
 
-  const account = await loadRelayAccount(server, actualOracle, networkPassphrase);
+  const account = await loadRelayAccount(server, actualOracle, networkPassphrase, opts.rpcUrl);
 
   return new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase })
     .addOperation(
@@ -710,7 +742,13 @@ async function buildPostCycleRootTx(opts: RelayTxOptions) {
  * mistake: the SDK reports it as an opaque `Account not found: G...`, so it is
  * translated into a message that says what to do about it.
  */
-async function loadRelayAccount(server: rpc.Server, pubkey: string, networkPassphrase: string) {
+async function loadRelayAccount(
+  server: rpc.Server,
+  pubkey: string,
+  networkPassphrase: string,
+  rpcUrl?: string,
+) {
+  const suffix = rpcUrlSuffix(server, rpcUrl);
   try {
     return await server.getAccount(pubkey);
   } catch (err) {
@@ -722,12 +760,12 @@ async function loadRelayAccount(server: rpc.Server, pubkey: string, networkPassp
           : '';
       throw new RelayError(
         `relay account ${pubkey} does not exist on ${network}: fund it with XLM${friendbot} ` +
-          `so it can pay transaction fees, then re-run`,
+          `so it can pay transaction fees, then re-run${suffix}`,
         { cause: err },
       );
     }
     throw new RelayError(
-      `cannot load relay account ${pubkey} from Soroban RPC: ${describeRelayError(err)}`,
+      `cannot load relay account ${pubkey} from Soroban RPC: ${describeRelayError(err)}${suffix}`,
       { cause: err },
     );
   }

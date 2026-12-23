@@ -21,6 +21,7 @@ rustup target add wasm32v1-none   # already declared in rust-toolchain.toml
 | `npm run test:watch` | vitest in watch mode. |
 | `npm run test:integration` | `vitest run test/relay.integration.test.ts` — gated, see below. |
 | `npm run verify:manifest` | Validate `manifests/cycle-<id>.json` (version, shape) and re-derive each Merkle root; exits non-zero on missing, malformed, unsupported, or mismatched manifests. Pass a cycle id or path to check one file. |
+| `npm run scan` | Malware scan of the checkout (CI runs it on every PR); exits 1 on high/critical findings. Pass `-- --format json` to print a JSON report (`{ version, total, blocking, findings }`, each finding with `file`, `line`, `rule`, `severity`, `message`) to stdout, and/or `-- --output <path>` to write that report to a file. |
 | `npm run build` | `ncc build src/index.ts -o dist` plus the `dist/scan` and `dist/verify-manifest` CLI bundles. |
 | `npm run check` | `typecheck` + `test` + `build`. This is exactly what the Node CI job runs on every push and PR to `main`. |
 | `cargo test --workspace` | Contract unit tests, including the cross-language Merkle golden fixture. |
@@ -48,12 +49,14 @@ src/verify-manifest-cli.ts     standalone verify:manifest entrypoint
 src/relay.ts                   Soroban RPC: cycle query, build/sign/submit/confirm
 schemas/splitstream.schema.ts  the zod registry schema
 schemas/distribution-manifest.schema.json  JSON Schema for distribution manifests
+test/fixtures/manifest.validation-vectors.json  shared valid/invalid manifest fixture vectors (#104)
 Cargo.toml                     Rust workspace root
 contracts/vault/src/           the Soroban vault (lib, storage, merkle, claims)
 contracts/vault/src/test.rs    Rust tests incl. the shared golden Merkle fixture
 ```
 
-Unit suites cover `registry`, `counts`, `manifest`, `merkle` (golden + a
+Unit suites cover `registry`, `counts`, `manifest` (including the shared
+validation vectors in `test/manifest-vectors.test.ts`), `merkle` (golden + a
 measured 10k-leaf scale guard), and `ingest`. `test/relay.test.ts` and
 `test/relay-simulate.test.ts` cover the relay's failure paths and dry-run
 against stubbed RPC servers: a `FAILED` transaction names its ledger, a missing

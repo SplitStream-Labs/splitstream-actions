@@ -303,3 +303,100 @@ describe('simulateCycleRoot dry-run (unit)', () => {
     expect(err.message).toMatch(/exactly 32 bytes/);
   });
 });
+
+describe('relay RPC URL on connection failure (#132)', () => {
+  const rpcUrl = 'https://rpc.example.invalid/soroban';
+
+  function connectionRefusedServer(extra: Record<string, unknown> = {}): rpc.Server {
+    return stubServer({
+      getAccount: async () => {
+        throw new Error('connect ECONNREFUSED 127.0.0.1:8000');
+      },
+      ...extra,
+    });
+  }
+
+  it('names the explicit RPC URL when relayCycleRoot cannot load the relay account', async () => {
+    const err = await rejection(
+      relayCycleRoot({ ...relayOpts(connectionRefusedServer()), rpcUrl }),
+    );
+    expect(err).toBeInstanceOf(RelayError);
+    expect(err.message).toContain('connect ECONNREFUSED');
+    expect(err.message).toContain(`RPC URL: ${rpcUrl}`);
+  });
+
+  it('names the explicit RPC URL for queryCycleInfo account lookup failures', async () => {
+    const pubkey = Keypair.random().publicKey();
+    const err = await rejection(
+      queryCycleInfo(
+        connectionRefusedServer(),
+        VAULT,
+        pubkey,
+        networkPassphrase('testnet'),
+        1,
+        rpcUrl,
+      ),
+    );
+    expect(err).toBeInstanceOf(RelayError);
+    expect(err.message).toContain('connect ECONNREFUSED');
+    expect(err.message).toContain(`RPC URL: ${rpcUrl}`);
+  });
+
+  it('names the explicit RPC URL when simulateCycleRoot transport fails', async () => {
+    const server = stubServer({
+      simulateTransaction: async () => {
+        throw new Error('socket hang up');
+      },
+    });
+    const err = await rejection(simulateCycleRoot({ ...relayOpts(server), rpcUrl }));
+    expect(err).toBeInstanceOf(RelayError);
+    expect(err.message).toContain('socket hang up');
+    expect(err.message).toContain(`RPC URL: ${rpcUrl}`);
+  });
+
+  it('falls back to the SDK server URL when no explicit rpcUrl is supplied', async () => {
+    const server = {
+      ...connectionRefusedServer(),
+      serverURL: new URL(rpcUrl),
+    } as unknown as rpc.Server;
+    const err = await rejection(relayCycleRoot(relayOpts(server)));
+    expect(err).toBeInstanceOf(RelayError);
+    expect(err.message).toContain(`RPC URL: ${rpcUrl}`);
+  });
+
+  it('names the RPC URL on prepareTransaction and sendTransaction transport failures', async () => {
+    const keypair = Keypair.random();
+    const prepareErr = await rejection(
+      relayCycleRoot({
+        ...relayOpts(
+          stubServer({
+            prepareTransaction: async () => {
+              throw new Error('fetch failed');
+            },
+          }),
+          keypair,
+        ),
+        rpcUrl,
+      }),
+    );
+    expect(prepareErr.message).toContain('prepareTransaction for post_cycle_root failed');
+    expect(prepareErr.message).toContain(`RPC URL: ${rpcUrl}`);
+
+    const sendErr = await rejection(
+      relayCycleRoot({
+        ...relayOpts(
+          stubServer({
+            prepareTransaction: async (tx: Transaction) => tx,
+            sendTransaction: async () => {
+              throw new Error('fetch failed');
+            },
+          }),
+          keypair,
+        ),
+        rpcUrl,
+      }),
+    );
+    expect(sendErr.message).toContain('sendTransaction for post_cycle_root failed');
+    expect(sendErr.message).toContain(`RPC URL: ${rpcUrl}`);
+  });
+});

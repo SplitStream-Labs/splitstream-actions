@@ -1,0 +1,495 @@
+{
+  "$comment": "Cross-language manifest validation fixture vectors (#104). Valid vectors are accepted by schemas/distribution-manifest.schema.json, validateManifest(), and verifyManifest(); invalid vectors with stage 'validate' must be rejected by both the JSON Schema and validateManifest(), and those with stage 'verify' are structurally valid but fail Merkle-root verification. Monetary values are decimal strings in stroops.",
+  "valid": [
+    {
+      "name": "single-entry-minimal",
+      "manifest": {
+        "version": 1,
+        "cycleId": 0,
+        "generatedAt": "2026-09-08T00:00:00.000Z",
+        "poolAmount": "500",
+        "totalIssuesClosed": 1,
+        "entries": [
+          {
+            "github": "octocat",
+            "stellar": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+            "issuesClosed": 1,
+            "amount": "500"
+          }
+        ],
+        "dustRemainder": "0",
+        "merkleRoot": "b7842f51821fb65c95afed105c6e0e7a32ebf8f78b03e7f5971cacee0b555bf1"
+      }
+    },
+    {
+      "name": "multi-entry-with-proofs",
+      "manifest": {
+        "version": 1,
+        "cycleId": 4,
+        "generatedAt": "2026-09-10T00:00:00.000Z",
+        "poolAmount": "5000000000",
+        "totalIssuesClosed": 7,
+        "entries": [
+          {
+            "github": "alice",
+            "stellar": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+            "issuesClosed": 3,
+            "amount": "2142857142",
+            "proof": [
+              "941da26b414179ea7584b2fadf7ffda138ed2fc71d5b51520b3bb0773b23b761",
+              "491d9676b96509022a259a345e6f47fa8875cb0e718a98543fc7cbd82608655d"
+            ]
+          },
+          {
+            "github": "bob",
+            "stellar": "GC3BLRQMHJGDIBAVHA2WQOY6Q7CBLAZUNZPIR5NYAX6XTQZUSTVRHHPK",
+            "issuesClosed": 2,
+            "amount": "1428571428",
+            "proof": [
+              "14d2faeb99723f6f1e0a6a5cf57b966803204803b4a37cf3e87cd748f6f03f3d"
+            ]
+          },
+          {
+            "github": "carol",
+            "stellar": "GCWSW5ZMOHGEBLUFKL7PZGPZKW3OMMDCAT4OMBFKWHXNIUGWGG43HQ7C",
+            "issuesClosed": 2,
+            "amount": "1428571428",
+            "proof": [
+              "d0e0327982fcb5fe239cd812aa1a66656b1cf813b843bf8b2264ea37dc125e32",
+              "491d9676b96509022a259a345e6f47fa8875cb0e718a98543fc7cbd82608655d"
+            ]
+          }
+        ],
+        "dustRemainder": "2",
+        "merkleRoot": "8b3adf9e99322e6ba79ec199a035e5dbee758160402c4e15ee357b0f445685f2"
+      }
+    },
+    {
+      "name": "large-decimal-amounts-without-proofs",
+      "manifest": {
+        "version": 1,
+        "cycleId": 9,
+        "generatedAt": "2026-12-01T00:00:00.000Z",
+        "poolAmount": "100000000000000000001",
+        "totalIssuesClosed": 2,
+        "entries": [
+          {
+            "github": "octocat",
+            "stellar": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+            "issuesClosed": 1,
+            "amount": "100000000000000000000"
+          },
+          {
+            "github": "some-dev",
+            "stellar": "GC3BLRQMHJGDIBAVHA2WQOY6Q7CBLAZUNZPIR5NYAX6XTQZUSTVRHHPK",
+            "issuesClosed": 1,
+            "amount": "1"
+          }
+        ],
+        "dustRemainder": "0",
+        "merkleRoot": "e445c16d35bb7b112d014f1737717ce0785a6dee52c6d3b29ff384a5a40e0ab7"
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "not-an-object",
+      "field": "manifest",
+      "expectedError": "must be a JSON object",
+      "manifest": []
+    },
+    {
+      "name": "missing-version",
+      "field": "version",
+      "expectedError": "missing required version field",
+      "manifest": {
+        "cycleId": 1,
+        "generatedAt": "2026-09-08T00:00:00.000Z",
+        "poolAmount": "500",
+        "totalIssuesClosed": 1,
+        "entries": [
+          {
+            "github": "octocat",
+            "stellar": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+            "issuesClosed": 1,
+            "amount": "500"
+          }
+        ],
+        "dustRemainder": "0",
+        "merkleRoot": "b7842f51821fb65c95afed105c6e0e7a32ebf8f78b03e7f5971cacee0b555bf1"
+      }
+    },
+    {
+      "name": "unsupported-version",
+      "field": "version",
+      "expectedError": "unsupported version 2",
+      "manifest": {
+        "version": 2,
+        "cycleId": 1,
+        "generatedAt": "2026-09-08T00:00:00.000Z",
+        "poolAmount": "500",
+        "totalIssuesClosed": 1,
+        "entries": [
+          {
+            "github": "octocat",
+            "stellar": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+            "issuesClosed": 1,
+            "amount": "500"
+          }
+        ],
+        "dustRemainder": "0",
+        "merkleRoot": "b7842f51821fb65c95afed105c6e0e7a32ebf8f78b03e7f5971cacee0b555bf1"
+      }
+    },
+    {
+      "name": "negative-cycle-id",
+      "field": "cycleId",
+      "expectedError": "cycleId must be a non-negative integer",
+      "manifest": {
+        "version": 1,
+        "cycleId": -1,
+        "generatedAt": "2026-09-08T00:00:00.000Z",
+        "poolAmount": "500",
+        "totalIssuesClosed": 1,
+        "entries": [
+          {
+            "github": "octocat",
+            "stellar": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+            "issuesClosed": 1,
+            "amount": "500"
+          }
+        ],
+        "dustRemainder": "0",
+        "merkleRoot": "b7842f51821fb65c95afed105c6e0e7a32ebf8f78b03e7f5971cacee0b555bf1"
+      }
+    },
+    {
+      "name": "fractional-cycle-id",
+      "field": "cycleId",
+      "expectedError": "cycleId must be a non-negative integer",
+      "manifest": {
+        "version": 1,
+        "cycleId": 1.5,
+        "generatedAt": "2026-09-08T00:00:00.000Z",
+        "poolAmount": "500",
+        "totalIssuesClosed": 1,
+        "entries": [
+          {
+            "github": "octocat",
+            "stellar": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+            "issuesClosed": 1,
+            "amount": "500"
+          }
+        ],
+        "dustRemainder": "0",
+        "merkleRoot": "b7842f51821fb65c95afed105c6e0e7a32ebf8f78b03e7f5971cacee0b555bf1"
+      }
+    },
+    {
+      "name": "invalid-generated-at",
+      "field": "generatedAt",
+      "expectedError": "generatedAt must be a valid ISO 8601 timestamp",
+      "manifest": {
+        "version": 1,
+        "cycleId": 1,
+        "generatedAt": 12345,
+        "poolAmount": "500",
+        "totalIssuesClosed": 1,
+        "entries": [
+          {
+            "github": "octocat",
+            "stellar": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+            "issuesClosed": 1,
+            "amount": "500"
+          }
+        ],
+        "dustRemainder": "0",
+        "merkleRoot": "b7842f51821fb65c95afed105c6e0e7a32ebf8f78b03e7f5971cacee0b555bf1"
+      }
+    },
+    {
+      "name": "zero-pool-amount",
+      "field": "poolAmount",
+      "expectedError": "poolAmount must be a positive decimal string",
+      "manifest": {
+        "version": 1,
+        "cycleId": 1,
+        "generatedAt": "2026-09-08T00:00:00.000Z",
+        "poolAmount": "0",
+        "totalIssuesClosed": 1,
+        "entries": [
+          {
+            "github": "octocat",
+            "stellar": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+            "issuesClosed": 1,
+            "amount": "500"
+          }
+        ],
+        "dustRemainder": "0",
+        "merkleRoot": "b7842f51821fb65c95afed105c6e0e7a32ebf8f78b03e7f5971cacee0b555bf1"
+      }
+    },
+    {
+      "name": "numeric-pool-amount",
+      "field": "poolAmount",
+      "expectedError": "poolAmount must be a positive decimal string",
+      "manifest": {
+        "version": 1,
+        "cycleId": 1,
+        "generatedAt": "2026-09-08T00:00:00.000Z",
+        "poolAmount": 500,
+        "totalIssuesClosed": 1,
+        "entries": [
+          {
+            "github": "octocat",
+            "stellar": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+            "issuesClosed": 1,
+            "amount": "500"
+          }
+        ],
+        "dustRemainder": "0",
+        "merkleRoot": "b7842f51821fb65c95afed105c6e0e7a32ebf8f78b03e7f5971cacee0b555bf1"
+      }
+    },
+    {
+      "name": "zero-total-issues-closed",
+      "field": "totalIssuesClosed",
+      "expectedError": "totalIssuesClosed must be a positive integer",
+      "manifest": {
+        "version": 1,
+        "cycleId": 1,
+        "generatedAt": "2026-09-08T00:00:00.000Z",
+        "poolAmount": "500",
+        "totalIssuesClosed": 0,
+        "entries": [
+          {
+            "github": "octocat",
+            "stellar": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+            "issuesClosed": 1,
+            "amount": "500"
+          }
+        ],
+        "dustRemainder": "0",
+        "merkleRoot": "b7842f51821fb65c95afed105c6e0e7a32ebf8f78b03e7f5971cacee0b555bf1"
+      }
+    },
+    {
+      "name": "empty-entries",
+      "field": "entries",
+      "expectedError": "entries must be a non-empty array",
+      "manifest": {
+        "version": 1,
+        "cycleId": 1,
+        "generatedAt": "2026-09-08T00:00:00.000Z",
+        "poolAmount": "500",
+        "totalIssuesClosed": 1,
+        "entries": [],
+        "dustRemainder": "0",
+        "merkleRoot": "b7842f51821fb65c95afed105c6e0e7a32ebf8f78b03e7f5971cacee0b555bf1"
+      }
+    },
+    {
+      "name": "negative-dust-remainder",
+      "field": "dustRemainder",
+      "expectedError": "dustRemainder must be a non-negative decimal string",
+      "manifest": {
+        "version": 1,
+        "cycleId": 1,
+        "generatedAt": "2026-09-08T00:00:00.000Z",
+        "poolAmount": "500",
+        "totalIssuesClosed": 1,
+        "entries": [
+          {
+            "github": "octocat",
+            "stellar": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+            "issuesClosed": 1,
+            "amount": "500"
+          }
+        ],
+        "dustRemainder": "-1",
+        "merkleRoot": "b7842f51821fb65c95afed105c6e0e7a32ebf8f78b03e7f5971cacee0b555bf1"
+      }
+    },
+    {
+      "name": "malformed-merkle-root",
+      "field": "merkleRoot",
+      "expectedError": "merkleRoot must be exactly 64 hex characters",
+      "manifest": {
+        "version": 1,
+        "cycleId": 1,
+        "generatedAt": "2026-09-08T00:00:00.000Z",
+        "poolAmount": "500",
+        "totalIssuesClosed": 1,
+        "entries": [
+          {
+            "github": "octocat",
+            "stellar": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+            "issuesClosed": 1,
+            "amount": "500"
+          }
+        ],
+        "dustRemainder": "0",
+        "merkleRoot": "abc"
+      }
+    },
+    {
+      "name": "empty-github-handle",
+      "field": "entries[0].github",
+      "expectedError": "entries[0].github must be a non-empty string",
+      "manifest": {
+        "version": 1,
+        "cycleId": 1,
+        "generatedAt": "2026-09-08T00:00:00.000Z",
+        "poolAmount": "500",
+        "totalIssuesClosed": 1,
+        "entries": [
+          {
+            "github": "",
+            "stellar": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+            "issuesClosed": 1,
+            "amount": "500"
+          }
+        ],
+        "dustRemainder": "0",
+        "merkleRoot": "b7842f51821fb65c95afed105c6e0e7a32ebf8f78b03e7f5971cacee0b555bf1"
+      }
+    },
+    {
+      "name": "non-string-stellar-address",
+      "field": "entries[0].stellar",
+      "expectedError": "entries[0].stellar must be a non-empty string",
+      "manifest": {
+        "version": 1,
+        "cycleId": 1,
+        "generatedAt": "2026-09-08T00:00:00.000Z",
+        "poolAmount": "500",
+        "totalIssuesClosed": 1,
+        "entries": [
+          {
+            "github": "octocat",
+            "stellar": 42,
+            "issuesClosed": 1,
+            "amount": "500"
+          }
+        ],
+        "dustRemainder": "0",
+        "merkleRoot": "b7842f51821fb65c95afed105c6e0e7a32ebf8f78b03e7f5971cacee0b555bf1"
+      }
+    },
+    {
+      "name": "zero-entry-issues-closed",
+      "field": "entries[0].issuesClosed",
+      "expectedError": "entries[0].issuesClosed must be a positive integer",
+      "manifest": {
+        "version": 1,
+        "cycleId": 1,
+        "generatedAt": "2026-09-08T00:00:00.000Z",
+        "poolAmount": "500",
+        "totalIssuesClosed": 1,
+        "entries": [
+          {
+            "github": "octocat",
+            "stellar": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+            "issuesClosed": 0,
+            "amount": "500"
+          }
+        ],
+        "dustRemainder": "0",
+        "merkleRoot": "b7842f51821fb65c95afed105c6e0e7a32ebf8f78b03e7f5971cacee0b555bf1"
+      }
+    },
+    {
+      "name": "numeric-entry-amount",
+      "field": "entries[0].amount",
+      "expectedError": "entries[0].amount must be a non-negative decimal string",
+      "manifest": {
+        "version": 1,
+        "cycleId": 1,
+        "generatedAt": "2026-09-08T00:00:00.000Z",
+        "poolAmount": "500",
+        "totalIssuesClosed": 1,
+        "entries": [
+          {
+            "github": "octocat",
+            "stellar": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+            "issuesClosed": 1,
+            "amount": 500
+          }
+        ],
+        "dustRemainder": "0",
+        "merkleRoot": "b7842f51821fb65c95afed105c6e0e7a32ebf8f78b03e7f5971cacee0b555bf1"
+      }
+    },
+    {
+      "name": "non-object-entry",
+      "field": "entries[1]",
+      "expectedError": "entries[1] must be an object",
+      "manifest": {
+        "version": 1,
+        "cycleId": 1,
+        "generatedAt": "2026-09-08T00:00:00.000Z",
+        "poolAmount": "500",
+        "totalIssuesClosed": 1,
+        "entries": [
+          {
+            "github": "octocat",
+            "stellar": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+            "issuesClosed": 1,
+            "amount": "500"
+          },
+          "not-an-entry"
+        ],
+        "dustRemainder": "0",
+        "merkleRoot": "b7842f51821fb65c95afed105c6e0e7a32ebf8f78b03e7f5971cacee0b555bf1"
+      }
+    },
+    {
+      "name": "malformed-proof-sibling",
+      "field": "entries[0].proof",
+      "expectedError": "entries[0].proof must be an array of 64-character hex Merkle proof siblings",
+      "manifest": {
+        "version": 1,
+        "cycleId": 1,
+        "generatedAt": "2026-09-08T00:00:00.000Z",
+        "poolAmount": "500",
+        "totalIssuesClosed": 1,
+        "entries": [
+          {
+            "github": "octocat",
+            "stellar": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+            "issuesClosed": 1,
+            "amount": "500",
+            "proof": [
+              "not-a-hash"
+            ]
+          }
+        ],
+        "dustRemainder": "0",
+        "merkleRoot": "b7842f51821fb65c95afed105c6e0e7a32ebf8f78b03e7f5971cacee0b555bf1"
+      }
+    },
+    {
+      "name": "stored-root-mismatch",
+      "field": "merkleRoot",
+      "stage": "verify",
+      "expectedError": "merkleRoot mismatch",
+      "manifest": {
+        "version": 1,
+        "cycleId": 1,
+        "generatedAt": "2026-09-08T00:00:00.000Z",
+        "poolAmount": "500",
+        "totalIssuesClosed": 1,
+        "entries": [
+          {
+            "github": "octocat",
+            "stellar": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+            "issuesClosed": 1,
+            "amount": "500"
+          }
+        ],
+        "dustRemainder": "0",
+        "merkleRoot": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    }
+  ]
+}
