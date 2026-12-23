@@ -104,6 +104,9 @@ tracked repos, inside the cycle window.** That is the whole rule.
   once — credited to the first merged PR that closed it. Issues that are still
   open at cycle end (never closed by a merged PR with a closing keyword in the
   window) never enter the counts.
+- If the same issue is referenced as closed by PRs from different authors, the
+  Action emits a warning naming the issue and the claiming PRs for review —
+  competing claims can inflate the denominator and are never resolved silently.
 - Credit is attributed to the **PR author** (the PR closes the issue, the PR
   author did the work), not the issue author. PR authors missing from the
   registry are never paid; they are reported loudly so they can be added before

@@ -68,8 +68,10 @@ One workflow run closes one cycle. Everything below happens inside
    missing from the registry are warned about, paid nothing, and listed in the
    `unregistered_contributors` output (a sorted, deduplicated, case-insensitive
    JSON array of `{ github, issues, repos[] }` with sorted repos) and the job
-   summary, alongside the existing warning logs. A merged revert PR never
-   un-counts the issues it undoes — see [Revert PRs](#revert-prs) below.
+   summary. If the same issue is referenced as closed by PRs from different
+   authors, the run warns with the issue key and the claiming authors/PRs —
+   such competing claims can inflate `totalIssuesClosed` and need review before
+   payout.
 5. **Compute shares**. `computePayouts()` (`src/manifest.ts`) applies the payout
    rule below. A pool that is not a positive integer, or a cycle in which no
    issue was closed, throws instead of producing a distribution.

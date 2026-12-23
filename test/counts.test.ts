@@ -214,6 +214,7 @@ describe('countIssuesByContributor', () => {
     const attribution = countIssuesByContributor([], REGISTRY);
     expect(attribution.countsByGithub.size).toBe(0);
     expect(attribution.unregistered).toEqual([]);
+    expect(attribution.warnings).toEqual([]);
     expect(attribution.excluded).toEqual([]);
   });
 
@@ -244,6 +245,63 @@ describe('countIssuesByContributor', () => {
       ]),
     );
     expect(JSON.parse(serialized)).toEqual(attribution.unregistered);
+  });
+
+  it('warns when one issue is referenced by PRs from different authors (#92)', () => {
+    const attribution = countIssuesByContributor(
+      [
+        contribution({ prNumber: 10, prAuthor: 'octocat', issueNumber: 42 }),
+        contribution({ prNumber: 11, prAuthor: 'some-dev', issueNumber: 42 }),
+      ],
+      REGISTRY,
+    );
+    // Attribution follows the once-per-cycle first-merged-PR rule; the warning
+    // still surfaces the competing claim for human review.
+    expect(attribution.countsByGithub.get('octocat')).toBe(1);
+    expect(attribution.countsByGithub.has('some-dev')).toBe(false);
+    expect(attribution.warnings).toHaveLength(1);
+    expect(attribution.warnings[0]).toContain('your-org/splitstream-core#42');
+    expect(attribution.warnings[0]).toContain('octocat (#10)');
+    expect(attribution.warnings[0]).toContain('some-dev (#11)');
+  });
+
+  it('does not warn when one author references the issue across multiple PRs or handle casings (#92)', () => {
+    const attribution = countIssuesByContributor(
+      [
+        contribution({ prNumber: 1, prAuthor: 'octocat', issueNumber: 5 }),
+        contribution({ prNumber: 2, prAuthor: 'OctoCAt', issueNumber: 5 }),
+        contribution({ prNumber: 3, prAuthor: 'octocat', issueNumber: 6 }),
+        contribution({ repo: 'splitstream-actions', prNumber: 4, prAuthor: 'some-dev', issueNumber: 5 }),
+      ],
+      REGISTRY,
+    );
+    expect(attribution.warnings).toEqual([]);
+  });
+
+  it('does not treat same-numbered issues in different repos as duplicate claims (#92)', () => {
+    const attribution = countIssuesByContributor(
+      [
+        contribution({ repo: 'splitstream-core', prNumber: 1, prAuthor: 'octocat', issueNumber: 7 }),
+        contribution({ repo: 'splitstream-actions', prNumber: 2, prAuthor: 'some-dev', issueNumber: 7 }),
+      ],
+      REGISTRY,
+    );
+    expect(attribution.warnings).toEqual([]);
+  });
+
+  it('lists every claiming author and PR number once per conflicting issue (#92)', () => {
+    const attribution = countIssuesByContributor(
+      [
+        contribution({ prNumber: 3, prAuthor: 'octocat', issueNumber: 9 }),
+        contribution({ prNumber: 4, prAuthor: 'some-dev', issueNumber: 9 }),
+        contribution({ prNumber: 5, prAuthor: 'some-dev', issueNumber: 9 }),
+        contribution({ prNumber: 6, prAuthor: 'Tester', issueNumber: 9 }),
+      ],
+      REGISTRY,
+    );
+    expect(attribution.warnings).toHaveLength(1);
+    expect(attribution.warnings[0]).toContain('some-dev (#4, #5)');
+    expect(attribution.warnings[0]).toContain('Tester (#6)');
   });
 
   it('excludes maintainer PRs when opted in via excludedAuthors (#86)', () => {

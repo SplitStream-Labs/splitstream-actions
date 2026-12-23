@@ -57,6 +57,12 @@ export interface CountsAttribution {
   countsByGithub: Map<string, number>;
   /** PR authors who closed issues but are NOT in the registry — they are never paid. */
   unregistered: UnregisteredContributor[];
+  /**
+   * Non-fatal warnings surfaced for human review. Currently: one issue
+   * referenced as closed by PRs from different authors, which can inflate
+   * totalIssuesClosed (the payout denominator).
+   */
+  warnings: string[];
   /** PR authors explicitly excluded from counts (e.g. maintainer cleanup PRs). */
   excluded: Array<{ github: string; issues: number; repos: string[] }>;
 }
@@ -100,6 +106,8 @@ export function countIssuesByContributor(
   // Issues already counted this cycle, regardless of author — a close-reopen-
   // re-close sequence adds nothing beyond the first close.
   const seenIssues = new Set<string>();
+  // issueKey -> lowercased author handle -> the PR numbers claiming that issue.
+  const claimsByIssue = new Map<string, Map<string, { github: string; prs: Set<number> }>>();
 
   const excludedHandles = new Set<string>();
   if (options.excludedAuthors !== undefined) {
@@ -113,6 +121,17 @@ export function countIssuesByContributor(
     // Distinctness is per (owner, repo, issueNumber) — issue numbers are only
     // unique within a repo.
     const issueKey = `${contribution.owner}/${contribution.repo}#${contribution.issueNumber}`;
+
+    // Track every claim regardless of the once-per-cycle attribution below so
+    // competing authors are always surfaced for review.
+    const authorKey = contribution.prAuthor.toLowerCase();
+    const claimers =
+      claimsByIssue.get(issueKey) ?? new Map<string, { github: string; prs: Set<number> }>();
+    const claimer = claimers.get(authorKey) ?? { github: contribution.prAuthor, prs: new Set<number>() };
+    claimer.prs.add(contribution.prNumber);
+    claimers.set(authorKey, claimer);
+    claimsByIssue.set(issueKey, claimers);
+
     if (seenIssues.has(issueKey)) continue; // already counted this cycle (incl. reopen/re-close)
     seenIssues.add(issueKey);
 
@@ -176,5 +195,20 @@ export function countIssuesByContributor(
     return a.github < b.github ? -1 : a.github > b.github ? 1 : 0;
   });
 
-  return { countsByGithub, unregistered, excluded };
+  const warnings: string[] = [];
+  for (const issueKey of [...claimsByIssue.keys()].sort()) {
+    const claimers = [...claimsByIssue.get(issueKey)!.values()];
+    if (claimers.length < 2) continue;
+    const details = claimers
+      .sort((a, b) => a.github.toLowerCase().localeCompare(b.github.toLowerCase()))
+      .map((claimer) => `${claimer.github} (#${[...claimer.prs].sort((a, b) => a - b).join(', #')})`)
+      .join(', ');
+    warnings.push(
+      `issue ${issueKey} is referenced as closed by PRs from different authors (${details}); ` +
+        `if more than one is a registered contributor this inflates totalIssuesClosed — ` +
+        `verify attribution before payout`,
+    );
+  }
+
+  return { countsByGithub, unregistered, excluded, warnings };
 }

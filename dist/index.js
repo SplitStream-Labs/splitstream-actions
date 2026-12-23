@@ -104206,6 +104206,8 @@ function countIssuesByContributor(contributions, registry, options = {}) {
     // Issues already counted this cycle, regardless of author — a close-reopen-
     // re-close sequence adds nothing beyond the first close.
     const seenIssues = new Set();
+    // issueKey -> lowercased author handle -> the PR numbers claiming that issue.
+    const claimsByIssue = new Map();
     const excludedHandles = new Set();
     if (options.excludedAuthors !== undefined) {
         for (const raw of options.excludedAuthors) {
@@ -104218,6 +104220,14 @@ function countIssuesByContributor(contributions, registry, options = {}) {
         // Distinctness is per (owner, repo, issueNumber) — issue numbers are only
         // unique within a repo.
         const issueKey = `${contribution.owner}/${contribution.repo}#${contribution.issueNumber}`;
+        // Track every claim regardless of the once-per-cycle attribution below so
+        // competing authors are always surfaced for review.
+        const authorKey = contribution.prAuthor.toLowerCase();
+        const claimers = claimsByIssue.get(issueKey) ?? new Map();
+        const claimer = claimers.get(authorKey) ?? { github: contribution.prAuthor, prs: new Set() };
+        claimer.prs.add(contribution.prNumber);
+        claimers.set(authorKey, claimer);
+        claimsByIssue.set(issueKey, claimers);
         if (seenIssues.has(issueKey))
             continue; // already counted this cycle (incl. reopen/re-close)
         seenIssues.add(issueKey);
@@ -104277,7 +104287,20 @@ function countIssuesByContributor(contributions, registry, options = {}) {
             return la < lb ? -1 : 1;
         return a.github < b.github ? -1 : a.github > b.github ? 1 : 0;
     });
-    return { countsByGithub, unregistered, excluded };
+    const warnings = [];
+    for (const issueKey of [...claimsByIssue.keys()].sort()) {
+        const claimers = [...claimsByIssue.get(issueKey).values()];
+        if (claimers.length < 2)
+            continue;
+        const details = claimers
+            .sort((a, b) => a.github.toLowerCase().localeCompare(b.github.toLowerCase()))
+            .map((claimer) => `${claimer.github} (#${[...claimer.prs].sort((a, b) => a - b).join(', #')})`)
+            .join(', ');
+        warnings.push(`issue ${issueKey} is referenced as closed by PRs from different authors (${details}); ` +
+            `if more than one is a registered contributor this inflates totalIssuesClosed — ` +
+            `verify attribution before payout`);
+    }
+    return { countsByGithub, unregistered, excluded, warnings };
 }
 
 // EXTERNAL MODULE: external "node:crypto"
@@ -106403,7 +106426,9 @@ async function main() {
             core_warning(`  - ${pr.owner}/${pr.repo}#${pr.number} by ${pr.author} ("${pr.title}")`);
         }
     }
-    const { countsByGithub, unregistered, excluded } = countIssuesByContributor(contributions, registry, { excludedAuthors });
+    const { countsByGithub, unregistered, excluded, warnings: countWarnings } = countIssuesByContributor(contributions, registry, { excludedAuthors });
+    for (const warning of countWarnings)
+        core_warning(warning);
     if (excluded.length > 0) {
         info(`excluded PR authors (via exclude_authors): ${excluded
             .map((entry) => `${entry.github}=${entry.issues}`)
