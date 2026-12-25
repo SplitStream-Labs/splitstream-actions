@@ -28895,6 +28895,30 @@ const SCAN_RULES = [
         pattern: /\b(?:exec|execFile|spawn)(?:Sync)?\s*\(\s*(?:`(?=[^`]*\$\{)[^`]*`|['"][^'"]*['"]\s*\+)[^\n]*?\bshell\s*:\s*true\b/,
     },
     {
+        id: 'powershell-encoded-command',
+        severity: 'high',
+        message: 'Encoded PowerShell command or FromBase64String payload',
+        pattern: /\b(?:powershell|pwsh)(?:\.exe)?\b[^\n]*?\s-(?:e|ec|en|enc|encodedcommand)\s+['"]?[A-Za-z0-9+/=]{8,}|\bConvert\]::FromBase64String\s*\(/i,
+    },
+    {
+        id: 'env-exfiltration',
+        severity: 'high',
+        message: 'Environment variable dump sent to a webhook or paste endpoint',
+        pattern: /(?=[^\n]*(?:\bprintenv\b|\$?\(env\b|\benv\s*[|>)]|\bprocess\.env\b|\bos\.environ\b|Get-ChildItem\s+env:))(?=[^\n]*(?:webhook\.site|hooks\.slack\.com|discord(?:app)?\.com\/api\/webhooks|pastebin\.com|paste\.ee|dpaste\.|termbin\.com|requestbin|pipedream\.net|transfer\.sh))/i,
+    },
+    {
+        id: 'obfuscated-payload',
+        severity: 'high',
+        message: 'Obfuscated payload built from long hex escapes or String.fromCharCode chains',
+        pattern: /(?:\\x[0-9a-fA-F]{2}){8,}|\bString\.fromCharCode\s*\(\s*(?:\d{1,3}\s*,\s*){5,}\d{1,3}/,
+    },
+    {
+        id: 'persistence-write',
+        severity: 'critical',
+        message: 'Persistence write to authorized_keys, crontab, or a shell rc file',
+        pattern: /(?:>>?|\btee\s+(?:-a\s+)?|Add-Content\s+(?:-Path\s+)?|Set-Content\s+(?:-Path\s+)?)['"]?[^\n'"|;]*(?:authorized_keys|(?:\/|^)etc\/cron(?:tab|\.[a-z]+\/)|\.[a-z]*rc\b|\.profile\b|bash_profile\b)|\bcrontab\s+-(?:\s|$|['"])/,
+    },
+    {
         id: 'bidi-control',
         severity: 'medium',
         message: 'Unicode bidirectional control character can hide code',
