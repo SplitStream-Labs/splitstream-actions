@@ -117,8 +117,14 @@ export function computePayouts(
     });
   }
 
-  // Deterministic review order: most issues closed first, then handle.
-  entries.sort((a, b) => b.issuesClosed - a.issuesClosed || a.github.localeCompare(b.github));
+  // Deterministic review order: most issues closed first, then handle. Use
+  // code-unit ordering rather than localeCompare: locale-sensitive collation
+  // can produce different manifest bytes on different runners/locales.
+  entries.sort(
+    (a, b) =>
+      b.issuesClosed - a.issuesClosed ||
+      (a.github < b.github ? -1 : a.github > b.github ? 1 : 0),
+  );
 
   assertUniquePayoutAddresses(entries);
 
