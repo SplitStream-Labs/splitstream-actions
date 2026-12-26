@@ -59,6 +59,37 @@ describe('computePayouts (frozen formula)', () => {
     expect(result.dustRemainder).toBe('0');
   });
 
+  it.each([
+    ['below Number.MAX_SAFE_INTEGER', BigInt(Number.MAX_SAFE_INTEGER) - 1n],
+    ['at Number.MAX_SAFE_INTEGER', BigInt(Number.MAX_SAFE_INTEGER)],
+    ['above Number.MAX_SAFE_INTEGER', BigInt(Number.MAX_SAFE_INTEGER) + 1n],
+  ])('preserves exact payout amounts %s', (_label, poolAmount) => {
+    const result = computePayouts(countsMap([['octocat', 1]]), REGISTRY, poolAmount);
+
+    expect(result.entries[0]!.amount).toBe(poolAmount.toString());
+    expect(result.totalDistributed).toBe(poolAmount.toString());
+    expect(result.dustRemainder).toBe('0');
+  });
+
+  it('uses exact BigInt division for boundary-sized payouts', () => {
+    const poolAmount = BigInt(Number.MAX_SAFE_INTEGER) + 1n;
+    const result = computePayouts(
+      countsMap([
+        ['octocat', 2],
+        ['some-dev', 1],
+      ]),
+      REGISTRY,
+      poolAmount,
+    );
+
+    expect(result.entries.map((entry) => [entry.github, entry.amount])).toEqual([
+      ['octocat', '6004799503160661'],
+      ['some-dev', '3002399751580330'],
+    ]);
+    expect(result.totalDistributed).toBe('9007199254740991');
+    expect(result.dustRemainder).toBe('1');
+  });
+
   it('records the integer-division dust remainder explicitly', () => {
     const result = computePayouts(
       countsMap([

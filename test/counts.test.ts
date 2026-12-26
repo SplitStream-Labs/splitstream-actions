@@ -436,6 +436,21 @@ describe('deduplication of issues closed by multiple merged PRs (#79)', () => {
     expect([...attribution.countsByGithub.keys()]).toEqual(['octocat']);
   });
 
+  it('orders registered contributor counts independently of contribution order', () => {
+    const attribution = countIssuesByContributor(
+      [
+        contribution({ prNumber: 10, prAuthor: 'some-dev', issueNumber: 43 }),
+        contribution({ prNumber: 11, prAuthor: 'octocat', issueNumber: 42 }),
+      ],
+      REGISTRY,
+    );
+
+    expect([...attribution.countsByGithub.entries()]).toEqual([
+      ['octocat', 1],
+      ['some-dev', 1],
+    ]);
+  });
+
   it('deduplicates the same issue for an unregistered contributor too', () => {
     const attribution = countIssuesByContributor(
       [

@@ -157,7 +157,13 @@ export function countIssuesByContributor(
   const unregistered: UnregisteredContributor[] = [];
   const excluded: CountsAttribution['excluded'] = [];
 
-  for (const bucket of buckets.values()) {
+  // Keep the map's insertion order stable for callers that serialize or
+  // summarize it before payout computation. Do not let contribution arrival
+  // order determine the order of contributors in the workflow output.
+  const sortedBuckets = [...buckets.entries()].sort(([a], [b]) =>
+    a < b ? -1 : a > b ? 1 : 0,
+  );
+  for (const [, bucket] of sortedBuckets) {
     const repos = [...bucket.repos].sort();
     if (excludedHandles.has(normalizeHandle(bucket.display))) {
       excluded.push({

@@ -92,7 +92,13 @@ export function computePayouts(
     );
   }
 
-  const totalIssuesClosed = [...issuesByGithub.values()].reduce((sum, count) => sum + count, 0);
+  // Normalize the input order before doing any payout work. The counts map is
+  // normally produced in sorted order, but computePayouts is also a public
+  // boundary and must not inherit arbitrary Map insertion order from callers.
+  const sortedCounts = [...issuesByGithub.entries()].sort(([a], [b]) =>
+    a < b ? -1 : a > b ? 1 : 0,
+  );
+  const totalIssuesClosed = sortedCounts.reduce((sum, [, count]) => sum + count, 0);
   if (totalIssuesClosed <= 0) {
     throw new ManifestError(
       'no issues were closed this cycle; refusing to compute a distribution over a zero-issue cycle',
@@ -100,7 +106,7 @@ export function computePayouts(
   }
 
   const entries: PayoutEntry[] = [];
-  for (const [github, issuesClosed] of issuesByGithub) {
+  for (const [github, issuesClosed] of sortedCounts) {
     const contributor = findContributor(registry, github);
     if (contributor === undefined) {
       // countIssuesByContributor() guarantees membership; reaching this is a bug, fail loudly.
