@@ -130,6 +130,26 @@ describe('computePayouts (frozen formula)', () => {
     expect(result.entries.map((e) => e.github)).toEqual(['octocat', 'some-dev']);
   });
 
+  it('sorts equal-count handles by locale-independent code-unit order', () => {
+    const registry = registryWithContributors([
+      { github: 'Zed', stellar: REGISTRY.contributors[0]!.stellar },
+      { github: 'alpha', stellar: REGISTRY.contributors[1]!.stellar },
+    ]);
+
+    const result = computePayouts(
+      countsMap([
+        ['alpha', 1],
+        ['Zed', 1],
+      ]),
+      registry,
+      100n,
+    );
+
+    // UTF-16/code-unit ordering is stable across host locales: uppercase Z
+    // sorts before lowercase a. localeCompare would commonly reverse these.
+    expect(result.entries.map((entry) => entry.github)).toEqual(['Zed', 'alpha']);
+  });
+
   it('rejects a zero pool', () => {
     expect(() => computePayouts(countsMap([['octocat', 1]]), REGISTRY, 0n)).toThrow(ManifestError);
     expect(() => computePayouts(countsMap([['octocat', 1]]), REGISTRY, -5n)).toThrow(ManifestError);
